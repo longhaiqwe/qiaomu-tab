@@ -1,10 +1,10 @@
 {
   "extensionName": {
-    "message": "Qiaomu Tab",
+    "message": "OhMyTab",
     "description": "Extension name shown in English Chrome UI."
   },
   "extensionShortName": {
-    "message": "Qiaomu Tab",
+    "message": "OhMyTab",
     "description": "Short extension name shown when space is limited."
   },
   "extensionDescription": {
@@ -12,7 +12,7 @@
     "description": "Extension description shown in English Chrome UI."
   },
   "actionDefaultTitle": {
-    "message": "Open Qiaomu Tab",
+    "message": "Open OhMyTab",
     "description": "Toolbar action tooltip in English Chrome UI."
   }
 }

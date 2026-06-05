@@ -3,8 +3,10 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 
 const manifest = JSON.parse(readFileSync("manifest.json", "utf8"));
+const newtabHtml = readFileSync("newtab.html", "utf8");
+const backgroundSource = readFileSync("background.js", "utf8");
 const version = manifest.version;
-const zipPath = join("dist", `qiaomu-tab-${version}.zip`);
+const zipPath = join("dist", `ohmytab-${version}.zip`);
 
 const packageFiles = [
   "manifest.json",
@@ -16,7 +18,9 @@ const packageFiles = [
   "chatgpt-autosubmit.js",
   "doubao-autosubmit.js",
   "kimi-autosubmit.js",
+  "weread-scan-connect.js",
   "_locales",
+  "src",
   "assets"
 ];
 
@@ -29,7 +33,9 @@ execFileSync("zip", [
   ...packageFiles,
   "-x",
   "*/.DS_Store",
-  "*.DS_Store"
+  "*.DS_Store",
+  "*.bak",
+  "*.bak.*"
 ], { stdio: "inherit" });
 execFileSync("unzip", ["-t", zipPath], { stdio: "inherit" });
 console.log(`Release package ready: ${zipPath}`);
@@ -48,7 +54,9 @@ function validateManifest(data) {
     ...Object.values(data.icons || {}),
     ...Object.values(data.action?.default_icon || {}),
     ...(data.content_scripts || []).flatMap((script) => script.js || []),
-    ...(data.content_scripts || []).flatMap((script) => script.css || [])
+    ...(data.content_scripts || []).flatMap((script) => script.css || []),
+    ...getHtmlScriptSources(newtabHtml),
+    ...getImportScripts(backgroundSource)
   ].filter(Boolean);
 
   for (const file of referencedFiles) {
@@ -74,4 +82,16 @@ function validateManifest(data) {
   if (basename(zipPath).includes(" ")) {
     throw new Error("Release package filename must not contain spaces.");
   }
+}
+
+function getHtmlScriptSources(html) {
+  return Array.from(html.matchAll(/<script\s+[^>]*src=["']([^"']+)["']/gi), (match) => {
+    return match[1].split("?")[0];
+  });
+}
+
+function getImportScripts(source) {
+  return Array.from(source.matchAll(/importScripts\(([^)]+)\)/g)).flatMap((match) => {
+    return Array.from(match[1].matchAll(/["']([^"']+)["']/g), (pathMatch) => pathMatch[1]);
+  });
 }

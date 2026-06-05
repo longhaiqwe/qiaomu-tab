@@ -1,17 +1,17 @@
 function runQiamuProviderAutosubmit(config) {
   const params = new URLSearchParams(window.location.search);
-  const prompt = params.get("qiaomutab");
+  const prompt = params.get("ohmytab");
 
   if (!prompt) {
     return;
   }
 
-  const submitKey = `qiamu-tab-${config.id}:${prompt}`;
+  const submitKey = `ohmytab-${config.id}:${prompt}`;
   if (sessionStorage.getItem(submitKey)) {
     return;
   }
 
-  params.delete("qiaomutab");
+  params.delete("ohmytab");
   const cleanedSearch = params.toString();
   const cleanedUrl = `${window.location.pathname}${cleanedSearch ? `?${cleanedSearch}` : ""}${window.location.hash}`;
   window.history.replaceState({}, "", cleanedUrl);

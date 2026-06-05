@@ -1,4 +1,3 @@
-"use strict";
 (() => {
   // node_modules/orderedmap/dist/index.js
   function OrderedMap(content) {

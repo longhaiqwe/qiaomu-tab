@@ -50,12 +50,23 @@
         "kimi-autosubmit.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://weread.qq.com/r/weread-skills*"
+      ],
+      "js": [
+        "weread-scan-connect.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "permissions": [
     "bookmarks",
     "history",
-    "storage"
+    "tabs",
+    "storage",
+    "alarms"
   ],
   "host_permissions": [
     "https://chatgpt.com/*",
@@ -65,7 +76,9 @@
     "https://mp.weixin.qq.com/*",
     "https://music.qiaomu.ai/*",
     "https://v1.hitokoto.cn/*",
-    "https://restapi.amap.com/*"
+    "https://restapi.amap.com/*",
+    "https://i.weread.qq.com/*",
+    "https://weread.qq.com/*"
   ],
   "icons": {
     "16": "assets/icon16.png",

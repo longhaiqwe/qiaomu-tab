@@ -4,7 +4,7 @@
 
 **Goal:** 让用户在 OhMyTab 扩展设置中保存自己的微信读书 Skill API Key，立即同步一次读书笔记，并由后台每天自动同步一次，所有 key 和笔记都只保存在用户本机。
 
-**Architecture:** 新增一个浏览器可加载、后台可 `importScripts`、Node 校验脚本可执行的 `src/weread-sync-core.js`，集中处理微信读书 API、分页、标准化和 IndexedDB 读写。`background.js` 负责 key 保存、手动同步消息和 `chrome.alarms` 每日同步；`newtab.js` 负责设置 UI、状态展示和从 IndexedDB 优先读取用户数据，再回退到现有打包 JSON。
+**Architecture:** 新增一个浏览器可加载、后台可 `importScripts`、Node 校验脚本可执行的 `src/weread-sync-core.js`，集中处理微信读书 API、分页、标准化和 IndexedDB 读写。`background.js` 负责 key 保存、手动同步消息和 `chrome.alarms` 每日同步；`newtab.js` 负责设置 UI、状态展示和从 IndexedDB 读取用户数据，没有同步数据时展示配置同步的空状态。
 
 **Tech Stack:** Chrome MV3 extension, vanilla JavaScript, `chrome.storage.local`, IndexedDB, `chrome.alarms`, Node verification scripts.
 
@@ -133,9 +133,9 @@ return {
 };
 ```
 
-- [ ] **Step 2: 复制并收敛现有标准化逻辑**
+- [ ] **Step 2: 收敛标准化逻辑**
 
-Use the already working rules from `scripts/download-weread-notes.mjs`:
+Use the rules now owned by `src/weread-sync-core.js`:
 
 - Generic WeRead book name filtering.
 - MP article title extraction.
@@ -328,8 +328,7 @@ Update `loadWereadReviewData(force = false)` to:
 
 1. Try `loadSyncedWereadReviewData()`.
 2. If user payload exists, normalize and render it.
-3. If not, load `assets/weread-review-data.json`.
-4. If both fail, show the empty state.
+3. If not, show the empty state that points users to sync settings.
 
 - [ ] **Step 6: 添加样式**
 

@@ -1,10 +1,12 @@
 (function () {
   const extensionTitle =
-    (typeof chrome !== "undefined" && chrome.i18n?.getMessage?.("extensionName")) || "乔木Tab";
+    (typeof chrome !== "undefined" && chrome.i18n?.getMessage?.("extensionName")) || "OhMyTab";
   document.title = extensionTitle;
 
   const storageKey = "qiamuTabLinks";
   const settingsKey = "qiamuTabSettings";
+  const mainViewStorageKey = "qiamuTabMainView";
+  const deferredStorageKey = "deferred";
   const faviconCacheKey = "qiamuTabFaviconCache";
   const historyTitleCacheKey = "qiamuTabHistoryTitleCache";
   const todoStorageKey = "qiamuTabTodos";
@@ -12,10 +14,19 @@
   const quoteStorageKey = "qiamuTabQuote";
   const notesStorageKey = "qiamuTabNotes";
   const weatherStorageKey = "qiamuTabWeather";
+  const anniversaryStorageKey = "qiamuTabAnniversaries";
+  const wereadSyncStorageKey = "qiamuTabWereadSync";
   const musicApiBase = "https://music.qiaomu.ai";
   const amapWeatherKey = "856e4f19ded88246c86f3aff712bb0e7";
   const amapCityAsset = "assets/amap-cities.json";
+  const anniversaryUtils = window.OhMyTabAnniversaryUtils;
+  const wereadSyncCore = window.OhMyTabWereadSyncCore;
+  const mainViewNames = ["work", "tabs", "reading", "anniversary"];
+  const memoryStorage = {};
+  const defaultAnniversaryAdvanceDays = 7;
   const genericWeChatTitles = new Set(["公众号", "微信公众平台", "wechat"]);
+  const genericWereadBookNames = new Set(["", "未命名书籍", "公众号", "微信读书", "微信公众平台", "wechat", "该账号已注销"]);
+  let wereadLocalSyncInFlight = null;
   const defaultSettings = {
     searchEngine: "",
     language: "auto",
@@ -29,7 +40,7 @@
   };
   const i18n = {
     zh: {
-      extensionTitle: "乔木Tab",
+      extensionTitle: "OhMyTab",
       add: "添加",
       addLink: "添加网址",
       editLink: "编辑网址",
@@ -77,9 +88,9 @@
       exitSiteSearch: "退出站内搜索",
       switchSearchEngine: "切换搜索引擎",
       todayTodo: "今日待办",
-      qiaomuMusic: "乔木音乐",
+      musicBrand: "OhMyTab Music",
       music: "音乐",
-      musicLoading: "正在连接乔木音乐。",
+      musicLoading: "正在连接 OhMyTab Music。",
       musicUnavailable: "音乐暂时不可用",
       noMusicTracks: "还没有公开歌曲。",
       lyricsLoading: "歌词载入中",
@@ -230,7 +241,7 @@
       }
     },
     en: {
-      extensionTitle: "Qiaomu Tab",
+      extensionTitle: "OhMyTab",
       add: "Add",
       addLink: "Add Site",
       editLink: "Edit Site",
@@ -278,9 +289,9 @@
       exitSiteSearch: "Exit site search",
       switchSearchEngine: "Switch search engine",
       todayTodo: "Today todos",
-      qiaomuMusic: "Qiaomu Music",
+      musicBrand: "OhMyTab Music",
       music: "Music",
-      musicLoading: "Connecting to Qiaomu Music.",
+      musicLoading: "Connecting to OhMyTab Music.",
       musicUnavailable: "Music is unavailable",
       noMusicTracks: "No published tracks yet.",
       lyricsLoading: "Loading lyrics",
@@ -433,9 +444,9 @@
   };
   const searchProviders = {
     google: { label: "Google", icon: "assets/brand-icons/search-google.svg", prefix: "https://www.google.com/search?q=" },
-    chatgpt: { label: "ChatGPT", icon: "assets/brand-icons/openai.svg", prefix: "https://chatgpt.com/?qiaomutab=" },
-    doubao: { label: "豆包", icon: "assets/brand-icons/search-doubao.svg", prefix: "https://www.doubao.com/chat/?qiaomutab=" },
-    kimi: { label: "Kimi", icon: "assets/brand-icons/search-kimi.svg", prefix: "https://www.kimi.com/?qiaomutab=" },
+    chatgpt: { label: "ChatGPT", icon: "assets/brand-icons/openai.svg", prefix: "https://chatgpt.com/?ohmytab=" },
+    doubao: { label: "豆包", icon: "assets/brand-icons/search-doubao.svg", prefix: "https://www.doubao.com/chat/?ohmytab=" },
+    kimi: { label: "Kimi", icon: "assets/brand-icons/search-kimi.svg", prefix: "https://www.kimi.com/?ohmytab=" },
     baidu: { label: "百度", icon: "assets/brand-icons/search-baidu.svg", prefix: "https://www.baidu.com/s?wd=" },
     bing: { label: "Bing", icon: "assets/brand-icons/microsoft.svg", prefix: "https://www.bing.com/search?q=" },
     duckduckgo: { label: "DuckDuckGo", icon: "assets/brand-icons/search-duckduckgo.svg", prefix: "https://duckduckgo.com/?q=" },
@@ -556,6 +567,16 @@
     { id: crypto.randomUUID(), title: "GitHub", url: "https://github.com", group: "开发" },
     { id: crypto.randomUUID(), title: "ChatGPT", url: "https://chatgpt.com", group: "AI" }
   ];
+  const builtinAnniversaries = [
+    { id: "builtin-valentines-day", title: "情人节", calendar: "solar", solarMonth: 2, solarDay: 14, advanceDays: defaultAnniversaryAdvanceDays, repeat: "yearly", builtin: true },
+    { id: "builtin-womens-day", title: "妇女节", calendar: "solar", solarMonth: 3, solarDay: 8, advanceDays: defaultAnniversaryAdvanceDays, repeat: "yearly", builtin: true },
+    { id: "builtin-mothers-day", title: "母亲节", calendar: "nthWeekday", solarMonth: 5, nth: 2, weekday: 0, advanceDays: defaultAnniversaryAdvanceDays, repeat: "yearly", builtin: true },
+    { id: "builtin-fathers-day", title: "父亲节", calendar: "nthWeekday", solarMonth: 6, nth: 3, weekday: 0, advanceDays: defaultAnniversaryAdvanceDays, repeat: "yearly", builtin: true },
+    { id: "builtin-childrens-day", title: "儿童节", calendar: "solar", solarMonth: 6, solarDay: 1, advanceDays: defaultAnniversaryAdvanceDays, repeat: "yearly", builtin: true },
+    { id: "builtin-qixi", title: "七夕", calendar: "lunar", lunarMonth: 7, lunarDay: 7, advanceDays: defaultAnniversaryAdvanceDays, repeat: "yearly", builtin: true },
+    { id: "builtin-mid-autumn", title: "中秋节", calendar: "lunar", lunarMonth: 8, lunarDay: 15, advanceDays: defaultAnniversaryAdvanceDays, repeat: "yearly", builtin: true },
+    { id: "builtin-double-ninth", title: "重阳节", calendar: "lunar", lunarMonth: 9, lunarDay: 9, advanceDays: defaultAnniversaryAdvanceDays, repeat: "yearly", builtin: true }
+  ];
 
   const categoryRules = [
     { name: "ai", keywords: ["openai", "chatgpt", "claude", "perplexity", "gemini", "poe", "huggingface"] },
@@ -575,12 +596,16 @@
   ];
 
   const state = {
+    mainView: "work",
     links: [],
     bookmarks: [],
     todos: { schemaVersion: 1, updatedAt: Date.now(), items: [] },
     notes: { schemaVersion: 1, updatedAt: Date.now(), items: [] },
+    anniversaries: { schemaVersion: 1, updatedAt: Date.now(), items: [] },
     faviconCache: {},
     history: [],
+    openTabs: [],
+    domainGroups: [],
     historyTitleCache: {},
     settings: { ...defaultSettings },
     rangeHours: 72,
@@ -597,6 +622,8 @@
     tabCandidate: null,
     quickSitePage: 0,
     quickSitesEditing: false,
+    anniversaryQuery: "",
+    anniversaryCalendar: "lunar",
     quote: null,
     weather: {
       cities: [],
@@ -606,6 +633,30 @@
       loading: false,
       error: "",
       updatedAt: 0
+    },
+    readingReview: {
+      items: [],
+      activeIndex: 0,
+      history: [],
+      loading: false,
+      loaded: false,
+      error: "",
+      metadata: null,
+      sharePreview: {
+        url: "",
+        filename: "",
+        blob: null
+      }
+    },
+    wereadSync: {
+      hasKey: false,
+      maskedKey: "",
+      status: "idle",
+      error: "",
+      lastSyncedAt: "",
+      totalBooks: 0,
+      totalItems: 0,
+      lastReason: ""
     },
     music: {
       tracks: [],
@@ -629,6 +680,12 @@
   };
 
   const elements = {
+    mainTabs: document.querySelector("#mainTabs"),
+    mainTabButtons: document.querySelectorAll("[data-main-tab]"),
+    mainViews: document.querySelectorAll(".main-view"),
+    workView: document.querySelector("#workView"),
+    tabManagerView: document.querySelector("#tabManagerView"),
+    readingReviewView: document.querySelector("#readingReviewView"),
     dayLine: document.querySelector("#dayLine"),
     focusToggle: document.querySelector("#focusToggle"),
     noteCreateButton: document.querySelector("#noteCreateButton"),
@@ -708,6 +765,83 @@
     commandSearchProviderButton: document.querySelector("#commandSearchProviderButton"),
     commandSearchProviderMenu: document.querySelector("#commandSearchProviderMenu"),
     showTodos: document.querySelector("#showTodos"),
+    tabManagerGreeting: document.querySelector("#tabManagerGreeting"),
+    tabManagerDateDisplay: document.querySelector("#tabManagerDateDisplay"),
+    tabOutDupeBanner: document.querySelector("#tabOutDupeBanner"),
+    tabOutDupeCount: document.querySelector("#tabOutDupeCount"),
+    openTabsSection: document.querySelector("#openTabsSection"),
+    openTabsSectionTitle: document.querySelector("#openTabsSectionTitle"),
+    openTabsSectionCount: document.querySelector("#openTabsSectionCount"),
+    openTabsMissions: document.querySelector("#openTabsMissions"),
+    statTabs: document.querySelector("#statTabs"),
+    deferredColumn: document.querySelector("#deferredColumn"),
+    deferredList: document.querySelector("#deferredList"),
+    deferredEmpty: document.querySelector("#deferredEmpty"),
+    deferredCount: document.querySelector("#deferredCount"),
+    deferredArchive: document.querySelector("#deferredArchive"),
+    archiveToggle: document.querySelector("#archiveToggle"),
+    archiveBody: document.querySelector("#archiveBody"),
+    archiveCount: document.querySelector("#archiveCount"),
+    archiveSearch: document.querySelector("#archiveSearch"),
+    archiveList: document.querySelector("#archiveList"),
+    readingProgress: document.querySelector("#readingProgress"),
+    readingReviewCard: document.querySelector("#readingReviewCard"),
+    readingWereadSettingsButton: document.querySelector("#readingWereadSettingsButton"),
+    readingWereadSyncDrawerBackdrop: document.querySelector("#readingWereadSyncDrawerBackdrop"),
+    readingWereadSyncPanel: document.querySelector("#readingWereadSyncPanel"),
+    readingWereadSettingsCloseButton: document.querySelector("#readingWereadSettingsCloseButton"),
+    readingCopyButton: document.querySelector("#readingCopyButton"),
+    readingExportButton: document.querySelector("#readingExportButton"),
+    readingPreviousButton: document.querySelector("#readingPreviousButton"),
+    readingRandomButton: document.querySelector("#readingRandomButton"),
+    readingOpenButton: document.querySelector("#readingOpenButton"),
+    readingShareDialog: document.querySelector("#readingShareDialog"),
+    readingSharePreview: document.querySelector("#readingSharePreview"),
+    readingShareCloseButton: document.querySelector("#readingShareCloseButton"),
+    readingShareCancelButton: document.querySelector("#readingShareCancelButton"),
+    readingShareDownloadButton: document.querySelector("#readingShareDownloadButton"),
+    wereadScanConnectButton: document.querySelector("#wereadScanConnectButton"),
+    wereadManualKeyToggle: document.querySelector("#wereadManualKeyToggle"),
+    wereadManualKeyPanel: document.querySelector("#wereadManualKeyPanel"),
+    wereadApiKey: document.querySelector("#wereadApiKey"),
+    wereadSaveSyncButton: document.querySelector("#wereadSaveSyncButton"),
+    wereadSyncNowButton: document.querySelector("#wereadSyncNowButton"),
+    wereadClearKeyButton: document.querySelector("#wereadClearKeyButton"),
+    wereadClearNotesButton: document.querySelector("#wereadClearNotesButton"),
+    wereadSyncStatus: document.querySelector("#wereadSyncStatus"),
+    wereadLastSync: document.querySelector("#wereadLastSync"),
+    wereadSyncSummary: document.querySelector("#wereadSyncSummary"),
+    anniversaryReminderView: document.querySelector("#anniversaryReminderView"),
+    anniversaryDateDisplay: document.querySelector("#anniversaryDateDisplay"),
+    anniversaryAllButton: document.querySelector("#anniversaryAllButton"),
+    anniversaryAddButton: document.querySelector("#anniversaryAddButton"),
+    anniversaryShownCount: document.querySelector("#anniversaryShownCount"),
+    anniversaryUpcomingList: document.querySelector("#anniversaryUpcomingList"),
+    anniversaryTotalCount: document.querySelector("#anniversaryTotalCount"),
+    anniversaryUpcomingCount: document.querySelector("#anniversaryUpcomingCount"),
+    anniversaryLunarCount: document.querySelector("#anniversaryLunarCount"),
+    anniversaryDrawerBackdrop: document.querySelector("#anniversaryDrawerBackdrop"),
+    anniversaryDrawer: document.querySelector("#anniversaryDrawer"),
+    anniversaryDrawerCloseButton: document.querySelector("#anniversaryDrawerCloseButton"),
+    anniversarySearchInput: document.querySelector("#anniversarySearchInput"),
+    anniversaryDrawerList: document.querySelector("#anniversaryDrawerList"),
+    anniversaryDrawerAddButton: document.querySelector("#anniversaryDrawerAddButton"),
+    anniversaryDialog: document.querySelector("#anniversaryDialog"),
+    anniversaryForm: document.querySelector("#anniversaryForm"),
+    anniversaryDialogTitle: document.querySelector("#anniversaryDialogTitle"),
+    anniversaryDialogCloseButton: document.querySelector("#anniversaryDialogCloseButton"),
+    anniversaryId: document.querySelector("#anniversaryId"),
+    anniversaryTitle: document.querySelector("#anniversaryTitle"),
+    anniversaryCalendarButtons: document.querySelectorAll("[data-anniversary-calendar]"),
+    anniversaryLunarFields: document.querySelector("#anniversaryLunarFields"),
+    anniversarySolarFields: document.querySelector("#anniversarySolarFields"),
+    anniversaryLunarMonth: document.querySelector("#anniversaryLunarMonth"),
+    anniversaryLunarDay: document.querySelector("#anniversaryLunarDay"),
+    anniversarySolarMonth: document.querySelector("#anniversarySolarMonth"),
+    anniversarySolarDay: document.querySelector("#anniversarySolarDay"),
+    anniversaryAdvanceDays: document.querySelector("#anniversaryAdvanceDays"),
+    anniversaryDeleteButton: document.querySelector("#anniversaryDeleteButton"),
+    anniversaryCancelButton: document.querySelector("#anniversaryCancelButton"),
     settingButtons: document.querySelectorAll("[data-setting] button, [data-toggle]"),
     toast: null
   };
@@ -772,7 +906,7 @@
     setAttr("#focusToggle", "aria-label", "pomodoro");
     setAttr("#noteCreateButton", "aria-label", "newNote");
     setAttr("#todoModuleToggle", "aria-label", "todayTodo");
-    setAttr("#musicModuleToggle", "aria-label", "qiaomuMusic");
+    setAttr("#musicModuleToggle", "aria-label", "musicBrand");
     setAttr(".pomodoro-modes", "aria-label", "pomodoroMode");
     setAttr("#homePomodoroStart", "aria-label", "startOrPause");
     setAttr("#homePomodoroReset", "aria-label", "reset");
@@ -785,7 +919,7 @@
     setText("label[for='todoInput'] .sr-only, label[for='todoInput']", "addTodo");
     setAttr("#todoInput", "placeholder", "todoPlaceholder");
     setAttr("#todoArchiveButton", "aria-label", "completedTodos");
-    setAttr("#musicWidget", "aria-label", "qiaomuMusic");
+    setAttr("#musicWidget", "aria-label", "musicBrand");
     setAttr("#quickSites", "aria-label", "customSites");
     setAttr("#notesLayer", "aria-label", "notes");
     setAttr("#weatherEdge", "aria-label", "openWeather");
@@ -847,7 +981,8 @@
     setAttr("#linkGroup", "placeholder", "groupPlaceholder");
     setText("#deleteLinkButton", "delete");
     setText("#cancelDialogButton", "cancel");
-    setText(".dialog-actions .primary", "save");
+    setText("#linkForm .dialog-actions .primary", "save");
+    setText("#anniversaryForm .dialog-actions .primary", "save");
     setAttr(".todo-archive-card", "aria-label", "recentCompleted");
     setText(".todo-archive-card h2", "recentCompleted");
     setAttr("#closeTodoArchiveButton", "aria-label", "close");
@@ -857,7 +992,11 @@
     if (hasChromeApi("storage")) {
       return chrome.storage.local.get(key);
     }
-    const value = localStorage.getItem(key);
+    const store = getLocalStorage();
+    if (!store) {
+      return Promise.resolve({ [key]: memoryStorage[key] });
+    }
+    const value = store.getItem(key);
     return Promise.resolve({ [key]: value ? JSON.parse(value) : undefined });
   }
 
@@ -865,8 +1004,23 @@
     if (hasChromeApi("storage")) {
       return chrome.storage.local.set(payload);
     }
-    Object.entries(payload).forEach(([key, value]) => localStorage.setItem(key, JSON.stringify(value)));
+    const store = getLocalStorage();
+    Object.entries(payload).forEach(([key, value]) => {
+      if (store) {
+        store.setItem(key, JSON.stringify(value));
+      } else {
+        memoryStorage[key] = value;
+      }
+    });
     return Promise.resolve();
+  }
+
+  function getLocalStorage() {
+    try {
+      return typeof localStorage === "undefined" ? null : localStorage;
+    } catch {
+      return null;
+    }
   }
 
   async function loadLinks() {
@@ -967,6 +1121,20 @@
     state.notes = { schemaVersion: 1, updatedAt: Date.now(), items: [] };
   }
 
+  async function loadAnniversaries() {
+    const stored = await storageGet(anniversaryStorageKey);
+    const saved = stored[anniversaryStorageKey];
+    if (saved?.items && Array.isArray(saved.items)) {
+      state.anniversaries = {
+        schemaVersion: saved.schemaVersion || 1,
+        updatedAt: saved.updatedAt || Date.now(),
+        items: saved.items.filter(isValidAnniversary)
+      };
+      return;
+    }
+    state.anniversaries = { schemaVersion: 1, updatedAt: Date.now(), items: [] };
+  }
+
   async function loadWeather() {
     const stored = await storageGet(weatherStorageKey);
     const saved = stored[weatherStorageKey];
@@ -1017,6 +1185,206 @@
     return storageSet({ [settingsKey]: state.settings });
   }
 
+  function normalizeWereadSyncState(value = {}) {
+    const apiKey = value.apiKey || "";
+    return {
+      hasKey: Boolean(value.hasKey || apiKey),
+      maskedKey: value.maskedKey || (apiKey && wereadSyncCore?.maskApiKey ? wereadSyncCore.maskApiKey(apiKey) : ""),
+      status: value.status || "idle",
+      error: value.error || "",
+      lastSyncedAt: value.lastSyncedAt || "",
+      totalBooks: Number(value.totalBooks || 0),
+      totalItems: Number(value.totalItems || 0),
+      lastReason: value.lastReason || ""
+    };
+  }
+
+  async function getStoredWereadSyncState() {
+    const stored = await storageGet(wereadSyncStorageKey);
+    return stored[wereadSyncStorageKey] || {};
+  }
+
+  async function setStoredWereadSyncState(patch) {
+    const current = await getStoredWereadSyncState();
+    const next = {
+      ...current,
+      ...patch,
+      updatedAt: new Date().toISOString()
+    };
+    next.hasKey = Boolean(next.apiKey);
+    next.maskedKey = next.apiKey && wereadSyncCore?.maskApiKey ? wereadSyncCore.maskApiKey(next.apiKey) : "";
+    await storageSet({ [wereadSyncStorageKey]: next });
+    return next;
+  }
+
+  function isMissingWereadReceiver(error) {
+    const message = String(error?.message || error || "");
+    return message.includes("Could not establish connection") || message.includes("Receiving end does not exist");
+  }
+
+  async function runLocalWereadSync(reason = "manual") {
+    if (!wereadSyncCore?.syncWereadNotes || !wereadSyncCore?.writeLocalPayload) {
+      return {
+        status: "error",
+        error: "当前环境不支持微信读书本地同步。",
+        lastReason: reason
+      };
+    }
+
+    if (wereadLocalSyncInFlight) {
+      return wereadLocalSyncInFlight;
+    }
+
+    wereadLocalSyncInFlight = (async () => {
+      const current = await getStoredWereadSyncState();
+      if (!current.apiKey) {
+        const next = await setStoredWereadSyncState({
+          status: "idle",
+          error: "微信读书同步尚未配置。",
+          lastReason: reason
+        });
+        return normalizeWereadSyncState(next);
+      }
+
+      await setStoredWereadSyncState({
+        status: "syncing",
+        error: "",
+        lastReason: reason
+      });
+
+      try {
+        const payload = await wereadSyncCore.syncWereadNotes(current.apiKey);
+        await wereadSyncCore.writeLocalPayload(payload);
+        const next = await setStoredWereadSyncState({
+          status: payload.lastSyncStatus || "success",
+          error: payload.skippedBooks && payload.skippedBooks.length ? `部分书籍同步失败：${payload.skippedBooks.length} 本` : "",
+          lastSyncedAt: payload.generatedAt,
+          totalBooks: payload.totalBooks,
+          totalItems: payload.totalItems,
+          lastReason: reason
+        });
+        return normalizeWereadSyncState(next);
+      } catch (error) {
+        const next = await setStoredWereadSyncState({
+          status: "error",
+          error: error?.message || "微信读书同步失败。",
+          lastReason: reason
+        });
+        return normalizeWereadSyncState(next);
+      }
+    })();
+
+    try {
+      return await wereadLocalSyncInFlight;
+    } finally {
+      wereadLocalSyncInFlight = null;
+    }
+  }
+
+  async function handleWereadMessageLocally(message) {
+    if (message.type === "weread:getStatus") {
+      return { ok: true, state: normalizeWereadSyncState(await getStoredWereadSyncState()) };
+    }
+
+    if (message.type === "weread:saveKeyAndSync") {
+      const apiKey = String(message.apiKey || "").trim();
+      if (!wereadSyncCore?.validateApiKey?.(apiKey)) {
+        const next = await setStoredWereadSyncState({
+          status: "error",
+          error: "微信读书 API Key 格式无效，应以 wrk- 开头。",
+          lastReason: "manual"
+        });
+        return { ok: true, state: normalizeWereadSyncState(next) };
+      }
+      await setStoredWereadSyncState({
+        apiKey,
+        status: "syncing",
+        error: "",
+        lastReason: "manual"
+      });
+      return { ok: true, state: await runLocalWereadSync("manual") };
+    }
+
+    if (message.type === "weread:openScanConnect") {
+      window.open("https://weread.qq.com/r/weread-skills", "_blank", "noopener");
+      return { ok: true, state: normalizeWereadSyncState(await getStoredWereadSyncState()) };
+    }
+
+    if (message.type === "weread:capturedApiKey") {
+      return handleWereadMessageLocally({
+        type: "weread:saveKeyAndSync",
+        apiKey: message.apiKey
+      });
+    }
+
+    if (message.type === "weread:syncNow") {
+      return { ok: true, state: await runLocalWereadSync("manual") };
+    }
+
+    if (message.type === "weread:clearKey") {
+      const next = await setStoredWereadSyncState({
+        apiKey: "",
+        hasKey: false,
+        maskedKey: "",
+        status: "idle",
+        error: "",
+        lastReason: "clear-key"
+      });
+      return { ok: true, state: normalizeWereadSyncState(next) };
+    }
+
+    if (message.type === "weread:clearNotes") {
+      if (!wereadSyncCore?.clearLocalPayload) {
+        return { ok: false, error: "当前环境不支持清除微信读书本地笔记。" };
+      }
+      await wereadSyncCore.clearLocalPayload();
+      const next = await setStoredWereadSyncState({
+        status: "idle",
+        error: "",
+        totalBooks: 0,
+        totalItems: 0,
+        lastSyncedAt: "",
+        lastReason: "clear-notes"
+      });
+      return { ok: true, state: normalizeWereadSyncState(next) };
+    }
+
+    return { ok: false, error: "未知的微信读书操作。" };
+  }
+
+  async function loadWereadSyncState() {
+    await refreshWereadSyncState(false);
+  }
+
+  async function refreshWereadSyncState(shouldRender = true) {
+    const response = await sendWereadMessage({ type: "weread:getStatus" });
+    if (response?.ok && response.state) {
+      state.wereadSync = normalizeWereadSyncState(response.state);
+    } else {
+      state.wereadSync = normalizeWereadSyncState(await getStoredWereadSyncState());
+    }
+    if (shouldRender) {
+      renderWereadSettings();
+    }
+  }
+
+  async function sendWereadMessage(message) {
+    if (hasChromeApi("runtime") && chrome.runtime?.sendMessage) {
+      try {
+        return await chrome.runtime.sendMessage(message);
+      } catch (error) {
+        if (isMissingWereadReceiver(error)) {
+          return handleWereadMessageLocally(message);
+        }
+        return {
+          ok: false,
+          error: error?.message || "微信读书后台服务暂时不可用。"
+        };
+      }
+    }
+    return handleWereadMessageLocally(message);
+  }
+
   function saveFaviconCache() {
     return storageSet({ [faviconCacheKey]: state.faviconCache });
   }
@@ -1029,6 +1397,11 @@
   function saveNotes() {
     state.notes.updatedAt = Date.now();
     return storageSet({ [notesStorageKey]: state.notes });
+  }
+
+  function saveAnniversaries() {
+    state.anniversaries.updatedAt = Date.now();
+    return storageSet({ [anniversaryStorageKey]: state.anniversaries });
   }
 
   function saveWeather() {
@@ -1376,6 +1749,1723 @@
     }, 1600);
   }
 
+  function renderMainTabs() {
+    document.documentElement.dataset.mainView = state.mainView;
+    elements.mainTabButtons.forEach((button) => {
+      const active = button.dataset.mainTab === state.mainView;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
+    elements.mainViews.forEach((view) => {
+      view.hidden = view.dataset.mainView !== state.mainView;
+    });
+  }
+
+  async function loadMainView() {
+    const stored = await storageGet(mainViewStorageKey);
+    const value = stored[mainViewStorageKey] || "work";
+    state.mainView = mainViewNames.includes(value) ? value : "work";
+    if (state.mainView === "reading") {
+      prepareReadingReviewLoadingState();
+    }
+    renderMainTabs();
+  }
+
+  function saveMainView() {
+    return storageSet({ [mainViewStorageKey]: state.mainView });
+  }
+
+  async function setMainView(viewName) {
+    if (!mainViewNames.includes(viewName) || state.mainView === viewName) {
+      return;
+    }
+    state.mainView = viewName;
+    await saveMainView();
+    renderMainTabs();
+    if (viewName !== "work") {
+      closeDrawers();
+      closeCommandPalette(false);
+    }
+    if (viewName === "tabs") {
+      await renderTabManager();
+    }
+    if (viewName === "reading") {
+      await loadWereadReviewData();
+      renderReadingReview();
+    }
+    if (viewName === "anniversary") {
+      renderAnniversaryReminderView();
+    }
+  }
+
+  function getTabManagerGreeting() {
+    const hour = new Date().getHours();
+    if (hour < 12) return "Good morning";
+    if (hour < 17) return "Good afternoon";
+    return "Good evening";
+  }
+
+  function getTabManagerDateDisplay() {
+    return new Intl.DateTimeFormat("en-US", {
+      weekday: "long",
+      year: "numeric",
+      month: "long",
+      day: "numeric"
+    }).format(new Date());
+  }
+
+  async function fetchOpenTabs() {
+    if (!hasChromeApi("tabs")) {
+      state.openTabs = [];
+      return;
+    }
+    const extensionId = chrome.runtime?.id || "";
+    const newtabUrl = extensionId ? `chrome-extension://${extensionId}/newtab.html` : "";
+    const tabs = await chrome.tabs.query({});
+    state.openTabs = tabs.map((tab) => ({
+      id: tab.id,
+      url: tab.url || "",
+      title: tab.title || "",
+      windowId: tab.windowId,
+      active: tab.active,
+      isTabOut: tab.url === newtabUrl || tab.url === "chrome://newtab/"
+    }));
+  }
+
+  function getRealTabs() {
+    return state.openTabs.filter((tab) => {
+      const url = tab.url || "";
+      return !(
+        url.startsWith("chrome://") ||
+        url.startsWith("chrome-extension://") ||
+        url.startsWith("about:") ||
+        url.startsWith("edge://") ||
+        url.startsWith("brave://")
+      );
+    });
+  }
+
+  async function closeTabsByUrls(urls) {
+    if (!hasChromeApi("tabs") || !urls?.length) return;
+    const targetHostnames = [];
+    const exactUrls = new Set();
+    urls.forEach((url) => {
+      if (url.startsWith("file://")) {
+        exactUrls.add(url);
+        return;
+      }
+      try {
+        targetHostnames.push(new URL(url).hostname);
+      } catch {}
+    });
+    const allTabs = await chrome.tabs.query({});
+    const tabIds = allTabs
+      .filter((tab) => {
+        const url = tab.url || "";
+        if (url.startsWith("file://") && exactUrls.has(url)) return true;
+        try {
+          return targetHostnames.includes(new URL(url).hostname);
+        } catch {
+          return false;
+        }
+      })
+      .map((tab) => tab.id)
+      .filter(Boolean);
+    if (tabIds.length) {
+      await chrome.tabs.remove(tabIds);
+    }
+    await fetchOpenTabs();
+  }
+
+  async function closeTabsExact(urls) {
+    if (!hasChromeApi("tabs") || !urls?.length) return;
+    const urlSet = new Set(urls);
+    const allTabs = await chrome.tabs.query({});
+    const tabIds = allTabs.filter((tab) => urlSet.has(tab.url)).map((tab) => tab.id).filter(Boolean);
+    if (tabIds.length) {
+      await chrome.tabs.remove(tabIds);
+    }
+    await fetchOpenTabs();
+  }
+
+  async function focusTab(url) {
+    if (!hasChromeApi("tabs") || !url) return;
+    const allTabs = await chrome.tabs.query({});
+    const currentWindow = hasChromeApi("windows") ? await chrome.windows.getCurrent() : null;
+    let matches = allTabs.filter((tab) => tab.url === url);
+    if (!matches.length) {
+      try {
+        const targetHost = new URL(url).hostname;
+        matches = allTabs.filter((tab) => {
+          try {
+            return new URL(tab.url || "").hostname === targetHost;
+          } catch {
+            return false;
+          }
+        });
+      } catch {}
+    }
+    if (!matches.length) return;
+    const match = matches.find((tab) => currentWindow && tab.windowId !== currentWindow.id) || matches[0];
+    await chrome.tabs.update(match.id, { active: true });
+    if (hasChromeApi("windows")) {
+      await chrome.windows.update(match.windowId, { focused: true });
+    }
+  }
+
+  async function closeDuplicateTabs(urls, keepOne = true) {
+    if (!hasChromeApi("tabs") || !urls?.length) return;
+    const allTabs = await chrome.tabs.query({});
+    const tabIds = [];
+    urls.forEach((url) => {
+      const matching = allTabs.filter((tab) => tab.url === url);
+      const keep = keepOne ? (matching.find((tab) => tab.active) || matching[0]) : null;
+      matching.forEach((tab) => {
+        if (!keep || tab.id !== keep.id) {
+          tabIds.push(tab.id);
+        }
+      });
+    });
+    if (tabIds.length) {
+      await chrome.tabs.remove(tabIds);
+    }
+    await fetchOpenTabs();
+  }
+
+  async function closeTabOutDupes() {
+    if (!hasChromeApi("tabs")) return;
+    const extensionId = chrome.runtime?.id || "";
+    const newtabUrl = extensionId ? `chrome-extension://${extensionId}/newtab.html` : "";
+    const allTabs = await chrome.tabs.query({});
+    const currentWindow = hasChromeApi("windows") ? await chrome.windows.getCurrent() : null;
+    const ownTabs = allTabs.filter((tab) => tab.url === newtabUrl || tab.url === "chrome://newtab/");
+    if (ownTabs.length <= 1) return;
+    const keep =
+      ownTabs.find((tab) => tab.active && currentWindow && tab.windowId === currentWindow.id) ||
+      ownTabs.find((tab) => tab.active) ||
+      ownTabs[0];
+    const tabIds = ownTabs.filter((tab) => tab.id !== keep.id).map((tab) => tab.id).filter(Boolean);
+    if (tabIds.length) {
+      await chrome.tabs.remove(tabIds);
+    }
+    await fetchOpenTabs();
+  }
+
+  async function saveTabForLater(tab) {
+    const stored = await storageGet(deferredStorageKey);
+    const deferred = Array.isArray(stored[deferredStorageKey]) ? stored[deferredStorageKey] : [];
+    deferred.push({
+      id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+      url: tab.url,
+      title: tab.title || tab.url,
+      savedAt: new Date().toISOString(),
+      completed: false,
+      dismissed: false
+    });
+    await storageSet({ [deferredStorageKey]: deferred });
+  }
+
+  async function getSavedTabs() {
+    const stored = await storageGet(deferredStorageKey);
+    const deferred = Array.isArray(stored[deferredStorageKey]) ? stored[deferredStorageKey] : [];
+    const visible = deferred.filter((item) => !item.dismissed);
+    return {
+      active: visible.filter((item) => !item.completed),
+      archived: visible.filter((item) => item.completed)
+    };
+  }
+
+  async function checkOffSavedTab(id) {
+    const stored = await storageGet(deferredStorageKey);
+    const deferred = Array.isArray(stored[deferredStorageKey]) ? stored[deferredStorageKey] : [];
+    const item = deferred.find((tab) => tab.id === id);
+    if (item) {
+      item.completed = true;
+      item.completedAt = new Date().toISOString();
+      await storageSet({ [deferredStorageKey]: deferred });
+    }
+  }
+
+  async function dismissSavedTab(id) {
+    const stored = await storageGet(deferredStorageKey);
+    const deferred = Array.isArray(stored[deferredStorageKey]) ? stored[deferredStorageKey] : [];
+    const item = deferred.find((tab) => tab.id === id);
+    if (item) {
+      item.dismissed = true;
+      await storageSet({ [deferredStorageKey]: deferred });
+    }
+  }
+
+  function friendlyDomain(hostname) {
+    const known = {
+      "mail.google.com": "Gmail",
+      "docs.google.com": "Google Docs",
+      "drive.google.com": "Google Drive",
+      "calendar.google.com": "Google Calendar",
+      "github.com": "GitHub",
+      "www.github.com": "GitHub",
+      "youtube.com": "YouTube",
+      "www.youtube.com": "YouTube",
+      "x.com": "X",
+      "twitter.com": "X",
+      "chatgpt.com": "ChatGPT",
+      "claude.ai": "Claude",
+      "notion.so": "Notion",
+      "figma.com": "Figma",
+      "localhost": "Localhost",
+      "local-files": "Local Files"
+    };
+    if (known[hostname]) return known[hostname];
+    return String(hostname || "")
+      .replace(/^www\./, "")
+      .replace(/\.(com|org|net|io|co|ai|dev|app|so|me|xyz)$/i, "")
+      .split(".")
+      .filter(Boolean)
+      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+      .join(" ");
+  }
+
+  function stripTabTitleNoise(title = "") {
+    return String(title)
+      .replace(/^\(\d+\+?\)\s*/, "")
+      .replace(/\s*\([\d,]+\+?\)\s*/g, " ")
+      .replace(/\s*\/\s*X\s*$/, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function cleanTabTitle(title, hostname) {
+    if (!title) return "";
+    const friendly = friendlyDomain(hostname).toLowerCase();
+    const host = String(hostname || "").replace(/^www\./, "").toLowerCase();
+    for (const separator of [" - ", " | ", " — ", " · ", " – "]) {
+      const index = title.lastIndexOf(separator);
+      if (index === -1) continue;
+      const suffix = title.slice(index + separator.length).trim().toLowerCase();
+      if (suffix === host || suffix === friendly || host.includes(suffix) || friendly.includes(suffix)) {
+        const cleaned = title.slice(0, index).trim();
+        if (cleaned.length >= 4) return cleaned;
+      }
+    }
+    return title;
+  }
+
+  function smartTabTitle(title, url) {
+    try {
+      const parsed = new URL(url);
+      const parts = parsed.pathname.split("/").filter(Boolean);
+      const titleIsUrl = !title || title === url || title.startsWith("http") || title.startsWith(parsed.hostname);
+      if (parsed.hostname.includes("github.com") && parts.length >= 2 && titleIsUrl) {
+        return `${parts[0]}/${parts[1]}`;
+      }
+      if ((parsed.hostname === "x.com" || parsed.hostname === "twitter.com") && parts[1] === "status" && titleIsUrl) {
+        return `Post by @${parts[0]}`;
+      }
+    } catch {}
+    return title || url;
+  }
+
+  function formatAgo(dateString) {
+    const then = new Date(dateString);
+    const diff = Date.now() - then.getTime();
+    const minutes = Math.floor(diff / 60000);
+    const hours = Math.floor(diff / 3600000);
+    const days = Math.floor(diff / 86400000);
+    if (minutes < 1) return "just now";
+    if (minutes < 60) return `${minutes} min ago`;
+    if (hours < 24) return `${hours} hr${hours === 1 ? "" : "s"} ago`;
+    if (days === 1) return "yesterday";
+    return `${days} days ago`;
+  }
+
+  function getLandingPagePatterns() {
+    return [
+      {
+        hostname: "mail.google.com",
+        test: (pathname, href) => !href.includes("#inbox/") && !href.includes("#sent/") && !href.includes("#search/")
+      },
+      { hostname: "x.com", pathExact: ["/home"] },
+      { hostname: "www.linkedin.com", pathExact: ["/"] },
+      { hostname: "github.com", pathExact: ["/"] },
+      { hostname: "www.youtube.com", pathExact: ["/"] }
+    ];
+  }
+
+  function isLandingPage(url) {
+    try {
+      const parsed = new URL(url);
+      return getLandingPagePatterns().some((pattern) => {
+        if (pattern.hostname && parsed.hostname !== pattern.hostname) return false;
+        if (pattern.test) return pattern.test(parsed.pathname, url);
+        if (pattern.pathExact) return pattern.pathExact.includes(parsed.pathname);
+        if (pattern.pathPrefix) return parsed.pathname.startsWith(pattern.pathPrefix);
+        return parsed.pathname === "/";
+      });
+    } catch {
+      return false;
+    }
+  }
+
+  function buildTabGroups(realTabs) {
+    const groupMap = new Map();
+    const landingTabs = [];
+    realTabs.forEach((tab) => {
+      try {
+        if (isLandingPage(tab.url)) {
+          landingTabs.push(tab);
+          return;
+        }
+        const hostname = tab.url.startsWith("file://") ? "local-files" : new URL(tab.url).hostname;
+        if (!hostname) return;
+        if (!groupMap.has(hostname)) {
+          groupMap.set(hostname, { domain: hostname, tabs: [] });
+        }
+        groupMap.get(hostname).tabs.push(tab);
+      } catch {}
+    });
+    if (landingTabs.length) {
+      groupMap.set("__landing-pages__", { domain: "__landing-pages__", tabs: landingTabs });
+    }
+    const priorityDomains = new Set(getLandingPagePatterns().map((pattern) => pattern.hostname).filter(Boolean));
+    return [...groupMap.values()].sort((a, b) => {
+      if (a.domain === "__landing-pages__") return -1;
+      if (b.domain === "__landing-pages__") return 1;
+      const aPriority = priorityDomains.has(a.domain);
+      const bPriority = priorityDomains.has(b.domain);
+      if (aPriority !== bPriority) return aPriority ? -1 : 1;
+      return b.tabs.length - a.tabs.length;
+    });
+  }
+
+  function getDomainId(domain) {
+    return `domain-${String(domain).replace(/[^a-z0-9]/gi, "-")}`;
+  }
+
+  function createBadge(label, iconName = "tabs") {
+    const badge = createElement("span", "open-tabs-badge");
+    badge.append(createIconSvg(iconName), document.createTextNode(label));
+    return badge;
+  }
+
+  function createTabChip(tab, urlCounts, groupDomain) {
+    const chip = createElement("div", `page-chip clickable${urlCounts[tab.url] > 1 ? " chip-has-dupes" : ""}`);
+    chip.dataset.tabAction = "focus-tab";
+    chip.dataset.tabUrl = tab.url;
+    let hostname = "";
+    try {
+      hostname = new URL(tab.url).hostname;
+    } catch {}
+    let label = cleanTabTitle(smartTabTitle(stripTabTitleNoise(tab.title), tab.url), groupDomain);
+    try {
+      const parsed = new URL(tab.url);
+      if (parsed.hostname === "localhost" && parsed.port) {
+        label = `${parsed.port} ${label}`;
+      }
+    } catch {}
+    chip.title = label || tab.url;
+
+    if (hostname) {
+      const favicon = createElement("img", "chip-favicon");
+      favicon.src = `https://www.google.com/s2/favicons?domain=${hostname}&sz=16`;
+      favicon.alt = "";
+      favicon.addEventListener("error", () => favicon.remove());
+      chip.append(favicon);
+    }
+
+    chip.append(createElement("span", "chip-text", label || tab.url));
+    if (urlCounts[tab.url] > 1) {
+      chip.append(createElement("span", "chip-dupe-badge", `(${urlCounts[tab.url]}x)`));
+    }
+    const actions = createElement("div", "chip-actions");
+    const save = createElement("button", "chip-action chip-save");
+    save.type = "button";
+    save.title = "Save for later";
+    save.dataset.tabAction = "defer-single-tab";
+    save.dataset.tabUrl = tab.url;
+    save.dataset.tabTitle = label || tab.title || tab.url;
+    save.append(createIconSvg("bookmark"));
+    const close = createElement("button", "chip-action chip-close");
+    close.type = "button";
+    close.title = "Close this tab";
+    close.dataset.tabAction = "close-single-tab";
+    close.dataset.tabUrl = tab.url;
+    close.append(createIconSvg("close"));
+    actions.append(save, close);
+    chip.append(actions);
+    return chip;
+  }
+
+  function renderDomainCard(group) {
+    const tabs = group.tabs || [];
+    const urlCounts = tabs.reduce((counts, tab) => {
+      counts[tab.url] = (counts[tab.url] || 0) + 1;
+      return counts;
+    }, {});
+    const duplicateUrls = Object.entries(urlCounts).filter(([, count]) => count > 1);
+    const totalExtras = duplicateUrls.reduce((sum, [, count]) => sum + count - 1, 0);
+    const card = createElement("div", `mission-card domain-card${duplicateUrls.length ? " has-amber-bar" : ""}`);
+    card.dataset.domainId = getDomainId(group.domain);
+
+    const content = createElement("div", "mission-content");
+    const top = createElement("div", "mission-top");
+    const name = group.domain === "__landing-pages__" ? "Homepages" : friendlyDomain(group.domain);
+    top.append(createElement("span", "mission-name", name), createBadge(`${tabs.length} tab${tabs.length === 1 ? "" : "s"} open`));
+    if (duplicateUrls.length) {
+      top.append(createBadge(`${totalExtras} duplicate${totalExtras === 1 ? "" : "s"}`, "copy"));
+    }
+
+    const pages = createElement("div", "mission-pages");
+    const seen = new Set();
+    const uniqueTabs = tabs.filter((tab) => {
+      if (seen.has(tab.url)) return false;
+      seen.add(tab.url);
+      return true;
+    });
+    uniqueTabs.slice(0, 8).forEach((tab) => pages.append(createTabChip(tab, urlCounts, group.domain)));
+    if (uniqueTabs.length > 8) {
+      const overflow = createElement("div", "page-chips-overflow");
+      overflow.hidden = true;
+      uniqueTabs.slice(8).forEach((tab) => overflow.append(createTabChip(tab, urlCounts, group.domain)));
+      const more = createElement("div", "page-chip page-chip-overflow clickable", `+${uniqueTabs.length - 8} more`);
+      more.dataset.tabAction = "expand-chips";
+      pages.append(overflow, more);
+    }
+
+    const actions = createElement("div", "actions");
+    const closeAll = createElement("button", "action-btn close-tabs");
+    closeAll.type = "button";
+    closeAll.dataset.tabAction = "close-domain-tabs";
+    closeAll.dataset.domainId = getDomainId(group.domain);
+    closeAll.append(createIconSvg("close"), document.createTextNode(`Close all ${tabs.length}`));
+    actions.append(closeAll);
+    if (duplicateUrls.length) {
+      const dedupe = createElement("button", "action-btn");
+      dedupe.type = "button";
+      dedupe.dataset.tabAction = "dedup-keep-one";
+      dedupe.dataset.dupeUrls = duplicateUrls.map(([url]) => encodeURIComponent(url)).join(",");
+      dedupe.textContent = `Close ${totalExtras} duplicate${totalExtras === 1 ? "" : "s"}`;
+      actions.append(dedupe);
+    }
+
+    content.append(top, pages, actions);
+    card.append(content);
+    return card;
+  }
+
+  function renderEmptyTabsState() {
+    const empty = createElement("div", "missions-empty-state");
+    empty.append(
+      createElement("div", "empty-title", "Inbox zero, but for tabs."),
+      createElement("div", "empty-subtitle", "You're free.")
+    );
+    return empty;
+  }
+
+  async function renderDeferredColumn() {
+    if (!elements.deferredColumn) return;
+    const { active, archived } = await getSavedTabs();
+    const hasItems = active.length || archived.length;
+    elements.deferredColumn.hidden = !hasItems;
+    if (!hasItems) return;
+
+    elements.deferredList.replaceChildren();
+    elements.deferredEmpty.hidden = Boolean(active.length);
+    elements.deferredList.hidden = !active.length;
+    elements.deferredCount.textContent = active.length ? `${active.length} item${active.length === 1 ? "" : "s"}` : "";
+    active.forEach((item) => elements.deferredList.append(renderDeferredItem(item)));
+
+    elements.deferredArchive.hidden = !archived.length;
+    elements.archiveCount.textContent = archived.length ? `(${archived.length})` : "";
+    elements.archiveList.replaceChildren();
+    archived.forEach((item) => elements.archiveList.append(renderArchiveItem(item)));
+  }
+
+  function renderDeferredItem(item) {
+    const row = createElement("div", "deferred-item");
+    row.dataset.deferredId = item.id;
+    const check = createElement("input", "deferred-checkbox");
+    check.type = "checkbox";
+    check.dataset.tabAction = "check-deferred";
+    check.dataset.deferredId = item.id;
+    const info = createElement("div", "deferred-info");
+    const link = createElement("a", "deferred-title", item.title || item.url);
+    link.href = item.url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    const meta = createElement("div", "deferred-meta");
+    meta.append(createElement("span", "", getHost(item.url)), createElement("span", "", formatAgo(item.savedAt)));
+    info.append(link, meta);
+    const dismiss = createElement("button", "deferred-dismiss");
+    dismiss.type = "button";
+    dismiss.title = "Dismiss";
+    dismiss.dataset.tabAction = "dismiss-deferred";
+    dismiss.dataset.deferredId = item.id;
+    dismiss.append(createIconSvg("close"));
+    row.append(check, info, dismiss);
+    return row;
+  }
+
+  function renderArchiveItem(item) {
+    const row = createElement("div", "archive-item");
+    const link = createElement("a", "archive-item-title", item.title || item.url);
+    link.href = item.url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    const date = createElement("span", "archive-item-date", formatAgo(item.completedAt || item.savedAt));
+    row.append(link, date);
+    return row;
+  }
+
+  async function renderTabManager() {
+    if (!elements.tabManagerView) return;
+    elements.tabManagerGreeting.textContent = getTabManagerGreeting();
+    elements.tabManagerDateDisplay.textContent = getTabManagerDateDisplay();
+    await fetchOpenTabs();
+    const realTabs = getRealTabs();
+    state.domainGroups = buildTabGroups(realTabs);
+
+    const ownTabs = state.openTabs.filter((tab) => tab.isTabOut);
+    if (ownTabs.length > 1) {
+      elements.tabOutDupeCount.textContent = String(ownTabs.length);
+      elements.tabOutDupeBanner.hidden = false;
+    } else {
+      elements.tabOutDupeBanner.hidden = true;
+    }
+
+    elements.statTabs.textContent = String(state.openTabs.length);
+    elements.openTabsMissions.replaceChildren();
+    if (state.domainGroups.length) {
+      elements.openTabsSection.hidden = false;
+      elements.openTabsSectionTitle.textContent = "Open tabs";
+      elements.openTabsSectionCount.replaceChildren(
+        document.createTextNode(`${state.domainGroups.length} domain${state.domainGroups.length === 1 ? "" : "s"} · `)
+      );
+      const closeAll = createElement("button", "action-btn close-tabs");
+      closeAll.type = "button";
+      closeAll.dataset.tabAction = "close-all-open-tabs";
+      closeAll.append(createIconSvg("close"), document.createTextNode(`Close all ${realTabs.length} tabs`));
+      elements.openTabsSectionCount.append(closeAll);
+      state.domainGroups.forEach((group) => elements.openTabsMissions.append(renderDomainCard(group)));
+    } else {
+      elements.openTabsSection.hidden = false;
+      elements.openTabsSectionTitle.textContent = "Open tabs";
+      elements.openTabsSectionCount.textContent = "0 domains";
+      elements.openTabsMissions.append(renderEmptyTabsState());
+    }
+    await renderDeferredColumn();
+  }
+
+  async function handleTabManagerAction(event) {
+    const actionElement = event.target.closest("[data-tab-action]");
+    if (!actionElement) return;
+    const action = actionElement.dataset.tabAction;
+    const card = actionElement.closest(".mission-card");
+    if (action === "expand-chips") {
+      const overflow = actionElement.parentElement?.querySelector(".page-chips-overflow");
+      if (overflow) {
+        overflow.hidden = false;
+        actionElement.remove();
+      }
+      return;
+    }
+    if (action === "focus-tab") {
+      await focusTab(actionElement.dataset.tabUrl);
+      return;
+    }
+    if (action === "close-single-tab") {
+      event.stopPropagation();
+      await closeTabsExact([actionElement.dataset.tabUrl]);
+      showToast("Tab closed");
+      await renderTabManager();
+      return;
+    }
+    if (action === "defer-single-tab") {
+      event.stopPropagation();
+      await saveTabForLater({ url: actionElement.dataset.tabUrl, title: actionElement.dataset.tabTitle });
+      await closeTabsExact([actionElement.dataset.tabUrl]);
+      showToast("Saved for later");
+      await renderTabManager();
+      return;
+    }
+    if (action === "check-deferred") {
+      await checkOffSavedTab(actionElement.dataset.deferredId);
+      await renderDeferredColumn();
+      return;
+    }
+    if (action === "dismiss-deferred") {
+      await dismissSavedTab(actionElement.dataset.deferredId);
+      await renderDeferredColumn();
+      return;
+    }
+    if (action === "close-tabout-dupes") {
+      await closeTabOutDupes();
+      showToast("Closed extra new tabs");
+      await renderTabManager();
+      return;
+    }
+    if (action === "close-domain-tabs") {
+      const group = state.domainGroups.find((item) => getDomainId(item.domain) === actionElement.dataset.domainId);
+      if (!group) return;
+      const urls = group.tabs.map((tab) => tab.url);
+      if (group.domain === "__landing-pages__") {
+        await closeTabsExact(urls);
+      } else {
+        await closeTabsByUrls(urls);
+      }
+      card?.classList.add("closing");
+      showToast(`Closed ${urls.length} tab${urls.length === 1 ? "" : "s"}`);
+      await renderTabManager();
+      return;
+    }
+    if (action === "dedup-keep-one") {
+      const urls = (actionElement.dataset.dupeUrls || "").split(",").map((url) => decodeURIComponent(url)).filter(Boolean);
+      await closeDuplicateTabs(urls, true);
+      showToast("Closed duplicates");
+      await renderTabManager();
+      return;
+    }
+    if (action === "close-all-open-tabs") {
+      await closeTabsExact(getRealTabs().map((tab) => tab.url));
+      showToast("All tabs closed");
+      await renderTabManager();
+    }
+  }
+
+  async function filterArchiveItems() {
+    if (!elements.archiveSearch || !elements.archiveList) return;
+    const query = elements.archiveSearch.value.trim().toLowerCase();
+    const { archived } = await getSavedTabs();
+    const results = query.length < 2
+      ? archived
+      : archived.filter((item) => `${item.title || ""} ${item.url || ""}`.toLowerCase().includes(query));
+    elements.archiveList.replaceChildren();
+    results.forEach((item) => elements.archiveList.append(renderArchiveItem(item)));
+  }
+
+  function firstWereadText(...values) {
+    return values.map((value) => cleanText(value)).find(Boolean) || "";
+  }
+
+  function isWereadMpItem(item = {}) {
+    const bookId = String(item.bookId || item.book?.bookId || "");
+    const author = cleanText(item.bookAuthor || item.author || item.book?.author || "");
+    return bookId.startsWith("MP_") || author === "公众号";
+  }
+
+  function isGenericWereadBookName(title) {
+    return genericWereadBookNames.has(cleanText(title).toLowerCase());
+  }
+
+  function getWereadArticleTitle(item = {}) {
+    const bookTitle = firstWereadText(item.bookName, item.book?.title);
+    return [
+      item.articleTitle,
+      item.mpArticleTitle,
+      item.refMpInfo?.title,
+      item.mpInfo?.title,
+      item.book?.articleTitle,
+      item.book?.chapterTitle,
+      item.chapterTitle,
+      item.chapterName,
+      item.title,
+      item.book?.title
+    ]
+      .map((value) => cleanText(value))
+      .find((title) => title && title !== bookTitle && !isGenericWereadBookName(title)) || "";
+  }
+
+  function getWereadDisplayBookName(item = {}) {
+    const bookTitle = firstWereadText(item.bookName, item.title, item.book?.title);
+    if (isWereadMpItem(item)) {
+      return getWereadArticleTitle(item) || (isGenericWereadBookName(bookTitle) ? "公众号文章" : bookTitle);
+    }
+    return bookTitle || "未命名书籍";
+  }
+
+  function getWereadDisplayChapterName(item = {}, bookName = "") {
+    const chapterName = firstWereadText(item.chapterName, item.chapterTitle);
+    if (isWereadMpItem(item) && chapterName === bookName) return "";
+    return chapterName;
+  }
+
+  function getWereadSourceName(item = {}, bookName = "") {
+    const sourceName = firstWereadText(item.sourceName, item.mpName);
+    if (sourceName && sourceName !== bookName && !isGenericWereadBookName(sourceName)) return sourceName;
+    return firstWereadText(item.bookAuthor, item.author, item.book?.author);
+  }
+
+  function normalizeWereadItems(items = []) {
+    return items
+      .map((item, index) => {
+        const bookName = getWereadDisplayBookName(item);
+        const chapterName = getWereadDisplayChapterName(item, bookName);
+        const sourceName = getWereadSourceName(item, bookName);
+        return {
+          id: item.id || item.bookmarkId || item.reviewId || `${item.bookId || "book"}-${index}`,
+          bookId: item.bookId || "",
+          bookName,
+          bookAuthor: firstWereadText(item.bookAuthor, item.author, item.book?.author),
+          sourceName,
+          articleTitle: getWereadArticleTitle(item),
+          chapterUid: item.chapterUid || "",
+          chapterName,
+          markText: cleanText(item.markText || item.abstract || item.text || ""),
+          noteContent: cleanText(item.noteContent || item.content || item.reviewContent || ""),
+          noteTime: Number(item.noteTime || item.createTime || item.updateTime || 0),
+          range: item.range || "",
+          deepLink: item.deepLink || buildWereadDeepLink(item)
+        };
+      })
+      .filter((item) => item.bookName && (item.markText || item.noteContent));
+  }
+
+  function buildWereadDeepLink(item) {
+    if (!item.bookId) return "";
+    const range = String(item.range || "");
+    const [rangeStart, rangeEnd] = range.split("-");
+    if (item.chapterUid && rangeStart && rangeEnd) {
+      return `weread://bestbookmark?bookId=${encodeURIComponent(item.bookId)}&chapterUid=${encodeURIComponent(item.chapterUid)}&rangeStart=${encodeURIComponent(rangeStart)}&rangeEnd=${encodeURIComponent(rangeEnd)}`;
+    }
+    return `weread://reading?bId=${encodeURIComponent(item.bookId)}`;
+  }
+
+  async function loadSyncedWereadReviewData() {
+    if (!wereadSyncCore?.readLocalPayload) {
+      return null;
+    }
+    try {
+      const payload = await wereadSyncCore.readLocalPayload();
+      if (!payload || !Array.isArray(payload.items)) {
+        return null;
+      }
+      return payload;
+    } catch {
+      return null;
+    }
+  }
+
+  async function loadWereadReviewData(force = false) {
+    if (state.readingReview.loaded && !force) return;
+    prepareReadingReviewLoadingState();
+    try {
+      const syncedData = await loadSyncedWereadReviewData();
+      if (syncedData) {
+        state.readingReview.items = normalizeWereadItems(syncedData.items || []);
+        state.readingReview.metadata = syncedData;
+        state.readingReview.activeIndex = getInitialReadingReviewIndex(state.readingReview.items);
+        state.readingReview.history = [];
+        state.readingReview.loaded = true;
+        return;
+      }
+
+      state.readingReview.items = [];
+      state.readingReview.metadata = null;
+      state.readingReview.activeIndex = getInitialReadingReviewIndex(state.readingReview.items);
+      state.readingReview.history = [];
+      state.readingReview.loaded = true;
+    } catch {
+      state.readingReview.error = "读取本机同步数据失败。";
+      state.readingReview.items = [];
+    } finally {
+      state.readingReview.loading = false;
+    }
+  }
+
+  function prepareReadingReviewLoadingState() {
+    state.readingReview.loading = true;
+    state.readingReview.error = "";
+    renderReadingReview();
+  }
+
+  function getInitialReadingReviewIndex(items) {
+    return items.length ? Math.floor(Math.random() * items.length) : 0;
+  }
+
+  function getActiveReadingItem() {
+    return state.readingReview.items[state.readingReview.activeIndex] || null;
+  }
+
+  function formatWereadDate(timestamp) {
+    if (!timestamp) return "";
+    const milliseconds = timestamp > 9999999999 ? timestamp : timestamp * 1000;
+    return new Intl.DateTimeFormat("zh-CN", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).format(new Date(milliseconds));
+  }
+
+  function renderReadingReview() {
+    if (!elements.readingReviewCard) return;
+    const { items, loading, error, activeIndex } = state.readingReview;
+    elements.readingProgress.textContent = items.length ? `${activeIndex + 1} / ${items.length}` : "0 / 0";
+    elements.readingReviewCard.replaceChildren();
+    const active = getActiveReadingItem();
+    elements.readingPreviousButton.disabled = state.readingReview.history.length === 0;
+    elements.readingCopyButton.disabled = !active;
+    elements.readingExportButton.disabled = !active;
+    elements.readingRandomButton.disabled = loading || items.length === 0;
+    elements.readingOpenButton.hidden = !active?.deepLink;
+    elements.readingOpenButton.href = active?.deepLink || "#";
+
+    if (loading) {
+      elements.readingReviewCard.append(createReadingEmpty("正在载入本地笔记", "正在读取本机同步数据。"));
+      return;
+    }
+    if (!active) {
+      elements.readingReviewCard.append(createReadingEmpty("暂无本地笔记", error || "点击右上角「同步设置」配置微信读书 API Key，同步后这里会显示你的划线和想法。"));
+      return;
+    }
+
+    const meta = createElement("div", "reading-book-meta");
+    meta.append(createElement("span", "reading-book-title", `《${active.bookName}》`));
+    if (active.sourceName) meta.append(createElement("span", "", active.sourceName));
+    if (active.chapterName) meta.append(createElement("span", "", active.chapterName));
+
+    const quote = createElement("blockquote", "reading-mark", active.markText || active.noteContent);
+    elements.readingReviewCard.append(meta, quote);
+    if (active.markText && active.noteContent) {
+      elements.readingReviewCard.append(createElement("p", "reading-note", active.noteContent));
+    }
+    const footer = createElement("div", "reading-card-footer");
+    footer.append(
+      createElement("span", "", active.chapterName || active.sourceName || "微信读书"),
+      createElement("span", "", formatWereadDate(active.noteTime))
+    );
+    elements.readingReviewCard.append(footer);
+  }
+
+  function formatWereadSyncDate(value) {
+    if (!value) return "尚未同步";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "尚未同步";
+    return new Intl.DateTimeFormat(getLocaleCode(), {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit"
+    }).format(date);
+  }
+
+  function getWereadSyncStatusText() {
+    const sync = state.wereadSync;
+    if (sync.status === "syncing") return "正在同步微信读书笔记";
+    if (sync.status === "success") return "同步完成";
+    if (sync.status === "partial") return sync.error || "部分书籍同步失败";
+    if (sync.status === "error") return sync.error || "同步失败";
+    if (sync.error) return sync.error;
+    return sync.hasKey ? "已保存 key，等待同步" : "未配置微信读书同步";
+  }
+
+  function renderWereadSettings() {
+    if (!elements.wereadSyncStatus) return;
+    const sync = state.wereadSync;
+    const syncing = sync.status === "syncing";
+    elements.wereadSyncStatus.textContent = getWereadSyncStatusText();
+    elements.wereadLastSync.textContent = `上次同步：${formatWereadSyncDate(sync.lastSyncedAt)}`;
+    elements.wereadSyncSummary.textContent = sync.hasKey
+      ? `${sync.totalBooks || 0} 本书 · ${sync.totalItems || 0} 条笔记${sync.maskedKey ? ` · ${sync.maskedKey}` : ""}`
+      : "扫码连接后会立即同步一次";
+    if (elements.wereadApiKey && document.activeElement !== elements.wereadApiKey) {
+      elements.wereadApiKey.placeholder = sync.maskedKey || "wrk-...";
+    }
+    elements.wereadScanConnectButton.disabled = syncing;
+    elements.wereadSaveSyncButton.disabled = syncing;
+    elements.wereadSyncNowButton.disabled = syncing || !sync.hasKey;
+    elements.wereadClearKeyButton.disabled = syncing || !sync.hasKey;
+    elements.wereadClearNotesButton.disabled = syncing;
+  }
+
+  async function applyWereadResponse(response, { reloadReading = false } = {}) {
+    if (response?.ok && response.state) {
+      state.wereadSync = normalizeWereadSyncState(response.state);
+    } else {
+      state.wereadSync = {
+        ...state.wereadSync,
+        status: "error",
+        error: response?.error || "微信读书操作失败。"
+      };
+    }
+    renderWereadSettings();
+    if (reloadReading) {
+      state.readingReview.loaded = false;
+      await loadWereadReviewData(true);
+      renderReadingReview();
+    }
+  }
+
+  async function pollWereadScanConnectStatus() {
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      await new Promise((resolve) => window.setTimeout(resolve, 1500));
+      const response = await sendWereadMessage({ type: "weread:getStatus" });
+      if (!response?.ok || !response.state) continue;
+      const next = normalizeWereadSyncState(response.state);
+      const hasProgress = next.hasKey || next.status !== "idle";
+      if (!hasProgress) continue;
+      state.wereadSync = next;
+      renderWereadSettings();
+      if (["success", "partial", "error"].includes(next.status)) {
+        state.readingReview.loaded = false;
+        await loadWereadReviewData(true);
+        renderReadingReview();
+        return;
+      }
+    }
+
+    if (!state.wereadSync.hasKey && state.wereadSync.status === "syncing") {
+      state.wereadSync = {
+        ...state.wereadSync,
+        status: "idle",
+        error: "还没有检测到连接凭证。请在官方页面扫码登录，或手动粘贴 API Key。"
+      };
+      renderWereadSettings();
+    }
+  }
+
+  async function handleWereadScanConnect(event) {
+    event.preventDefault();
+    state.wereadSync = {
+      ...state.wereadSync,
+      status: "syncing",
+      error: "请在打开的微信读书官方页面扫码登录。"
+    };
+    renderWereadSettings();
+    const response = await sendWereadMessage({ type: "weread:openScanConnect" });
+    if (!response?.ok) {
+      state.wereadSync = {
+        ...state.wereadSync,
+        status: "error",
+        error: response?.error || "无法打开微信读书官方页面。"
+      };
+      renderWereadSettings();
+      return;
+    }
+    pollWereadScanConnectStatus();
+  }
+
+  function toggleWereadManualKeyPanel(event) {
+    event.preventDefault();
+    const panel = elements.wereadManualKeyPanel;
+    if (!panel) return;
+    const willOpen = panel.hidden;
+    panel.hidden = !willOpen;
+    elements.wereadManualKeyToggle?.setAttribute("aria-expanded", String(willOpen));
+    if (willOpen) {
+      window.requestAnimationFrame(() => elements.wereadApiKey?.focus());
+    }
+  }
+
+  async function handleWereadSaveAndSync(event) {
+    event.preventDefault();
+    const apiKey = elements.wereadApiKey.value.trim();
+    if (!wereadSyncCore?.validateApiKey?.(apiKey)) {
+      state.wereadSync = {
+        ...state.wereadSync,
+        status: "error",
+        error: "微信读书 API Key 格式无效，应以 wrk- 开头。"
+      };
+      renderWereadSettings();
+      return;
+    }
+    state.wereadSync = { ...state.wereadSync, status: "syncing", error: "" };
+    renderWereadSettings();
+    const response = await sendWereadMessage({ type: "weread:saveKeyAndSync", apiKey });
+    elements.wereadApiKey.value = "";
+    await applyWereadResponse(response, { reloadReading: response?.ok });
+  }
+
+  async function handleWereadSyncNow(event) {
+    event.preventDefault();
+    state.wereadSync = { ...state.wereadSync, status: "syncing", error: "" };
+    renderWereadSettings();
+    const response = await sendWereadMessage({ type: "weread:syncNow" });
+    await applyWereadResponse(response, { reloadReading: response?.ok });
+  }
+
+  async function handleWereadClearKey(event) {
+    event.preventDefault();
+    const response = await sendWereadMessage({ type: "weread:clearKey" });
+    elements.wereadApiKey.value = "";
+    await applyWereadResponse(response);
+  }
+
+  async function handleWereadClearNotes(event) {
+    event.preventDefault();
+    const response = await sendWereadMessage({ type: "weread:clearNotes" });
+    await applyWereadResponse(response, { reloadReading: true });
+  }
+
+  function openWereadSyncSettings() {
+    if (elements.readingWereadSyncDrawerBackdrop) {
+      elements.readingWereadSyncDrawerBackdrop.hidden = false;
+    }
+    elements.readingWereadSyncPanel?.setAttribute("aria-hidden", "false");
+    window.requestAnimationFrame(() => {
+      elements.wereadScanConnectButton?.focus();
+    });
+  }
+
+  function closeWereadSyncSettings() {
+    if (elements.readingWereadSyncDrawerBackdrop) {
+      elements.readingWereadSyncDrawerBackdrop.hidden = true;
+    }
+    elements.readingWereadSyncPanel?.setAttribute("aria-hidden", "true");
+  }
+
+  function createReadingEmpty(title, copy) {
+    const empty = createElement("div", "reading-empty");
+    empty.append(createElement("h2", "", title), createElement("p", "", copy));
+    return empty;
+  }
+
+  function showRandomReadingReview() {
+    const { items } = state.readingReview;
+    if (!items.length) return;
+    const current = state.readingReview.activeIndex;
+    let next = current;
+    if (items.length > 1) {
+      while (next === current) {
+        next = Math.floor(Math.random() * items.length);
+      }
+      state.readingReview.history.push(current);
+    }
+    state.readingReview.activeIndex = next;
+    renderReadingReview();
+  }
+
+  function showPreviousReadingReview() {
+    const previous = state.readingReview.history.pop();
+    if (previous === undefined) return;
+    state.readingReview.activeIndex = previous;
+    renderReadingReview();
+  }
+
+  async function copyActiveReadingReview() {
+    const item = getActiveReadingItem();
+    if (!item) return;
+    const source = item.sourceName || item.bookAuthor;
+    const text = `《${item.bookName}》${source ? ` / ${source}` : ""}\n${item.markText || ""}${item.noteContent ? `\n\n想法：${item.noteContent}` : ""}`;
+    try {
+      await navigator.clipboard.writeText(text.trim());
+      showToast("已复制读书笔记");
+    } catch {
+      showToast("复制失败");
+    }
+  }
+
+  const readingShareHierarchy = Object.freeze({
+    quote: 1,
+    note: 2,
+    bookMeta: 3,
+    brand: 4
+  });
+  const readingShareHeightRange = Object.freeze({
+    min: 760,
+    max: 1440,
+    bottomPadding: 156
+  });
+
+  function withCanvasTextStyle(context, { font, fillStyle, textAlign = "left", textBaseline = "alphabetic" }) {
+    context.font = font;
+    context.fillStyle = fillStyle;
+    context.textAlign = textAlign;
+    context.textBaseline = textBaseline;
+  }
+
+  function drawCanvasTextBlock(context, text, x, y, maxWidth, lineHeight, maxLines) {
+    const normalized = cleanText(text);
+    if (!normalized) return y;
+
+    const characters = Array.from(normalized);
+    const lines = [];
+    let line = "";
+    let truncated = false;
+
+    for (const character of characters) {
+      const nextLine = `${line}${character}`;
+      if (!line || context.measureText(nextLine).width <= maxWidth) {
+        line = nextLine;
+        continue;
+      }
+
+      lines.push(line.trimEnd());
+      line = character.trimStart();
+      if (lines.length === maxLines) {
+        truncated = true;
+        break;
+      }
+    }
+
+    if (!truncated && line && lines.length < maxLines) {
+      lines.push(line.trimEnd());
+    }
+
+    if (truncated && lines.length) {
+      const lastIndex = lines.length - 1;
+      let lastLine = lines[lastIndex].trimEnd();
+      while (lastLine && context.measureText(`${lastLine}…`).width > maxWidth) {
+        lastLine = Array.from(lastLine).slice(0, -1).join("");
+      }
+      lines[lastIndex] = `${lastLine}…`;
+    }
+
+    lines.forEach((lineText, index) => {
+      context.fillText(lineText, x, y + index * lineHeight);
+    });
+
+    return y + lines.length * lineHeight;
+  }
+
+  function fillRoundRect(context, x, y, width, height, radius) {
+    context.beginPath();
+    context.roundRect(x, y, width, height, radius);
+    context.fill();
+  }
+
+  function strokeRoundRect(context, x, y, width, height, radius) {
+    context.beginPath();
+    context.roundRect(x, y, width, height, radius);
+    context.stroke();
+  }
+
+  function getReadingShareCanvasHeight(contentBottom) {
+    return Math.max(
+      readingShareHeightRange.min,
+      Math.min(readingShareHeightRange.max, Math.ceil(contentBottom + readingShareHeightRange.bottomPadding))
+    );
+  }
+
+  function createReadingShareCanvas(item) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1080;
+    canvas.height = readingShareHeightRange.max;
+    const context = canvas.getContext("2d");
+    if (!context) {
+      throw new Error("Canvas is unavailable.");
+    }
+
+    const paper = "#fbfaf7";
+    const ink = "#171410";
+    const muted = "#8b8178";
+    const quiet = "#d9d1c7";
+    const accent = "#c8713a";
+    const left = 142;
+    const right = 938;
+    const contentWidth = right - left;
+    const date = formatWereadDate(item.noteTime);
+    const quoteText = item.markText || item.noteContent;
+    const quoteLength = Array.from(cleanText(quoteText)).length;
+    const quoteFontSize = quoteLength > 170 ? 39 : quoteLength > 92 ? 44 : 52;
+    const quoteLineHeight = Math.round(quoteFontSize * 1.72);
+    const quoteMaxLines = item.noteContent && item.markText
+      ? Math.max(5, Math.floor(620 / quoteLineHeight))
+      : Math.max(7, Math.floor(760 / quoteLineHeight));
+
+    context.fillStyle = paper;
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.fillStyle = "rgba(200, 113, 58, 0.055)";
+    context.fillRect(0, 0, canvas.width, 12);
+
+    withCanvasTextStyle(context, {
+      font: "700 22px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+      fillStyle: accent
+    });
+    context.fillText("微信读书划线", left, 132);
+
+    if (date) {
+      withCanvasTextStyle(context, {
+        font: "500 21px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+        fillStyle: muted,
+        textAlign: "right"
+      });
+      context.fillText(date, right, 132);
+      context.textAlign = "left";
+    }
+
+    withCanvasTextStyle(context, {
+      font: "600 32px -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif",
+      fillStyle: ink
+    });
+    const titleBottom = drawCanvasTextBlock(context, `《${item.bookName}》`, left, 208, contentWidth, 46, 2);
+
+    const detail = [item.sourceName || item.bookAuthor, item.chapterName].filter(Boolean).join(" · ");
+    if (detail) {
+      withCanvasTextStyle(context, {
+        font: "500 22px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+        fillStyle: muted
+      });
+      drawCanvasTextBlock(context, detail, left, titleBottom + 20, contentWidth, 34, 2);
+    }
+
+    context.fillStyle = quiet;
+    context.fillRect(left, 318, 196, 2);
+
+    withCanvasTextStyle(context, {
+      font: "700 132px Georgia, 'Times New Roman', 'Songti SC', serif",
+      fillStyle: "rgba(200, 113, 58, 0.12)"
+    });
+    context.fillText("“", left - 28, 444);
+
+    withCanvasTextStyle(context, {
+      font: `500 ${quoteFontSize}px Georgia, 'Times New Roman', 'Songti SC', serif`,
+      fillStyle: ink
+    });
+    let y = drawCanvasTextBlock(context, quoteText, left + 24, 420, contentWidth - 48, quoteLineHeight, quoteMaxLines);
+    let contentBottom = y;
+
+    if (item.noteContent && item.markText) {
+      y += 70;
+      const noteTop = y;
+
+      withCanvasTextStyle(context, {
+        font: "700 23px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+        fillStyle: accent
+      });
+      context.fillText("我的想法", left + 28, noteTop);
+
+      withCanvasTextStyle(context, {
+        font: "400 31px -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif",
+        fillStyle: "#3a332d"
+      });
+      const noteBottom = drawCanvasTextBlock(context, item.noteContent, left + 28, noteTop + 54, contentWidth - 48, 50, 3);
+
+      context.strokeStyle = accent;
+      context.lineWidth = 5;
+      context.lineCap = "round";
+      context.beginPath();
+      context.moveTo(left, noteTop - 24);
+      context.lineTo(left, noteBottom - 12);
+      context.stroke();
+      contentBottom = noteBottom;
+    }
+
+    const finalHeight = getReadingShareCanvasHeight(contentBottom);
+
+    const brandColor = readingShareHierarchy.brand === 4 ? "#aca49b" : muted;
+    withCanvasTextStyle(context, {
+      font: "600 20px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+      fillStyle: brandColor
+    });
+    context.fillText("OhMyTab", left, finalHeight - 68);
+
+    if (finalHeight === canvas.height) {
+      return canvas;
+    }
+
+    const croppedCanvas = document.createElement("canvas");
+    croppedCanvas.width = canvas.width;
+    croppedCanvas.height = finalHeight;
+    const croppedContext = croppedCanvas.getContext("2d");
+    if (!croppedContext) {
+      return canvas;
+    }
+    croppedContext.drawImage(canvas, 0, 0, canvas.width, finalHeight, 0, 0, canvas.width, finalHeight);
+    return croppedCanvas;
+  }
+
+  function canvasToPngBlob(canvas) {
+    return new Promise((resolve, reject) => {
+      canvas.toBlob((blob) => {
+        if (blob) {
+          resolve(blob);
+        } else {
+          reject(new Error("PNG export failed."));
+        }
+      }, "image/png");
+    });
+  }
+
+  function getReadingShareFilename(item) {
+    const title = String(item.bookName || "weread")
+      .replace(/[\\/:*?"<>|]/g, "")
+      .replace(/\s+/g, "-")
+      .slice(0, 36) || "weread";
+    const date = formatWereadDate(item.noteTime).replace(/\//g, "-") || "note";
+    return `weread-${title}-${date}.png`;
+  }
+
+  function clearReadingSharePreview() {
+    const preview = state.readingReview.sharePreview;
+    if (preview.url) {
+      URL.revokeObjectURL(preview.url);
+    }
+    state.readingReview.sharePreview = { url: "", filename: "", blob: null };
+    if (elements.readingSharePreview) {
+      elements.readingSharePreview.removeAttribute("src");
+    }
+    if (elements.readingShareDownloadButton) {
+      elements.readingShareDownloadButton.disabled = true;
+    }
+  }
+
+  function openReadingSharePreview({ blob, filename }) {
+    clearReadingSharePreview();
+    const url = URL.createObjectURL(blob);
+    state.readingReview.sharePreview = { url, filename, blob };
+    elements.readingSharePreview.src = url;
+    elements.readingShareDownloadButton.disabled = false;
+    if (!elements.readingShareDialog.open) {
+      elements.readingShareDialog.showModal();
+    }
+  }
+
+  function closeReadingSharePreview() {
+    if (elements.readingShareDialog.open) {
+      elements.readingShareDialog.close();
+    }
+    clearReadingSharePreview();
+  }
+
+  function downloadReadingSharePreview() {
+    const preview = state.readingReview.sharePreview;
+    if (!preview.url || !preview.blob) {
+      showToast("暂无可下载的预览图");
+      return;
+    }
+    const link = document.createElement("a");
+    link.href = preview.url;
+    link.download = preview.filename || "weread-note.png";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    showToast("分享图已下载");
+    if (elements.readingShareDialog.open) {
+      elements.readingShareDialog.close();
+    }
+    window.setTimeout(clearReadingSharePreview, 1200);
+  }
+
+  async function exportActiveReadingShareImage() {
+    const item = getActiveReadingItem();
+    if (!item) {
+      showToast("暂无可导出的笔记");
+      return;
+    }
+
+    const button = elements.readingExportButton;
+    const originalText = button.textContent;
+    button.disabled = true;
+    button.textContent = "生成中";
+
+    try {
+      const canvas = createReadingShareCanvas(item);
+      const blob = await canvasToPngBlob(canvas);
+      openReadingSharePreview({
+        blob,
+        filename: getReadingShareFilename(item)
+      });
+    } catch (error) {
+      console.warn("[ohmytab] Reading share image export failed:", error);
+      showToast("导出失败");
+    } finally {
+      button.textContent = originalText;
+      button.disabled = !getActiveReadingItem();
+    }
+  }
+
+  function isValidAnniversary(item) {
+    if (!item || !String(item.title || "").trim()) {
+      return false;
+    }
+    if (item.calendar === "lunar") {
+      return Number.isFinite(Number(item.lunarMonth)) && Number.isFinite(Number(item.lunarDay));
+    }
+    if (item.calendar === "solar") {
+      return Number.isFinite(Number(item.solarMonth)) && Number.isFinite(Number(item.solarDay));
+    }
+    if (item.calendar === "nthWeekday") {
+      return (
+        Number.isFinite(Number(item.solarMonth)) &&
+        Number.isFinite(Number(item.nth)) &&
+        Number.isFinite(Number(item.weekday))
+      );
+    }
+    return false;
+  }
+
+  function getAnniversaryItems() {
+    return [...builtinAnniversaries, ...state.anniversaries.items];
+  }
+
+  function getAnniversaryOccurrences(limit = 3) {
+    if (!anniversaryUtils?.getUpcomingAnniversaryOccurrences) {
+      return [];
+    }
+    return anniversaryUtils.getUpcomingAnniversaryOccurrences(getAnniversaryItems(), new Date(), limit);
+  }
+
+  function getAllAnniversaryOccurrences() {
+    return getAnniversaryOccurrences(Math.max(getAnniversaryItems().length, 1));
+  }
+
+  function getAnniversaryCalendarLabel(item) {
+    return item.calendar === "lunar" ? "农历" : "公历";
+  }
+
+  function getAnniversaryDaysLabel(daysUntil) {
+    if (daysUntil === 0) return "今天";
+    if (daysUntil === 1) return "明天";
+    return `${daysUntil} 天后`;
+  }
+
+  function renderAnniversaryReminderView() {
+    if (!elements.anniversaryUpcomingList) {
+      return;
+    }
+    const today = new Date();
+    elements.anniversaryDateDisplay.textContent = new Intl.DateTimeFormat(getLocaleCode(), {
+      weekday: "long",
+      year: "numeric",
+      month: "long",
+      day: "numeric"
+    }).format(today);
+
+    const upcoming = getAnniversaryOccurrences(3);
+    const allItems = getAnniversaryItems();
+    elements.anniversaryUpcomingList.replaceChildren();
+    elements.anniversaryShownCount.textContent = `${upcoming.length} shown`;
+    elements.anniversaryTotalCount.textContent = String(allItems.length);
+    elements.anniversaryUpcomingCount.textContent = String(upcoming.length);
+    elements.anniversaryLunarCount.textContent = String(allItems.filter((item) => item.calendar === "lunar").length);
+
+    if (!allItems.length) {
+      const empty = createElement("div", "anniversary-empty");
+      empty.append(
+        createElement("h2", "", "还没有纪念日"),
+        createElement("p", "", "添加家人的生日、结婚纪念日或其他重要日子后，这里只显示最近 3 个提醒。")
+      );
+      const button = createElement("button", "action-btn primary", "新增纪念日");
+      button.type = "button";
+      button.addEventListener("click", () => openAnniversaryDialog());
+      empty.append(button);
+      elements.anniversaryUpcomingList.append(empty);
+      return;
+    }
+
+    if (!upcoming.length) {
+      elements.anniversaryUpcomingList.append(createElement("p", "anniversary-empty-text", "纪念日日期暂时无法换算，请检查日期设置。"));
+      return;
+    }
+
+    elements.anniversaryUpcomingList.append(createAnniversaryFeatureCard(upcoming[0]));
+    upcoming.slice(1).forEach((item, index) => {
+      elements.anniversaryUpcomingList.append(createAnniversaryListCard(item, index));
+    });
+  }
+
+  function createAnniversaryFeatureCard(item) {
+    const card = createElement("article", "anniversary-feature-card");
+    const countdown = createElement("div", "anniversary-countdown");
+    countdown.append(
+      createElement("span", "anniversary-countdown-label", "Next"),
+      createElement("strong", "anniversary-countdown-number", String(item.daysUntil)),
+      createElement("span", "anniversary-countdown-unit", item.daysUntil === 0 ? "今天" : "天后")
+    );
+
+    const content = createElement("div", "anniversary-feature-content");
+    const tags = createElement("div", "anniversary-tags");
+    tags.append(
+      createElement("span", "anniversary-tag sage", getAnniversaryCalendarLabel(item)),
+      createElement("span", "anniversary-tag slate", "每年重复")
+    );
+    if (item.builtin) {
+      tags.append(createElement("span", "anniversary-tag rose", "内置节日"));
+    }
+    const title = createElement("h2", "anniversary-feature-title", item.title);
+    const details = createElement("div", "anniversary-detail-grid");
+    details.append(
+      createAnniversaryDetail("原始日期", item.originalDateLabel),
+      createAnniversaryDetail("今年日期", item.currentDateLabel),
+      createAnniversaryDetail("提醒", `${Number(item.advanceDays || 0)} 天前`)
+    );
+    content.append(tags, title, details);
+    card.append(countdown, content);
+    if (!item.builtin) {
+      const edit = createElement("button", "anniversary-icon-button anniversary-feature-edit");
+      edit.type = "button";
+      edit.setAttribute("aria-label", `编辑 ${item.title}`);
+      edit.append(createIconSvg("edit"));
+      edit.addEventListener("click", () => openAnniversaryDialog(item));
+      card.append(edit);
+    }
+    return card;
+  }
+
+  function createAnniversaryDetail(label, value) {
+    const detail = createElement("div", "anniversary-detail");
+    detail.append(createElement("span", "", label), createElement("strong", "", value));
+    return detail;
+  }
+
+  function createAnniversaryListCard(item, index) {
+    const tone = index % 2 === 0 ? "sage" : "slate";
+    const card = createElement("article", `anniversary-event-card ${tone}${item.builtin ? " is-builtin" : ""}`);
+    const count = createElement("div", "anniversary-small-count");
+    count.append(createElement("strong", "", String(item.daysUntil)), createElement("span", "", "days"));
+    const copy = createElement("div", "anniversary-event-copy");
+    const noteText = item.builtin
+      ? `${item.originalDateLabel} · ${item.currentDateLabel} · 内置节日`
+      : `${item.originalDateLabel} · ${item.currentDateLabel}`;
+    copy.append(createElement("h3", "anniversary-event-title", item.title), createElement("p", "anniversary-event-note", noteText));
+    card.append(count, copy);
+    if (!item.builtin) {
+      const edit = createElement("button", "anniversary-icon-button");
+      edit.type = "button";
+      edit.setAttribute("aria-label", `编辑 ${item.title}`);
+      edit.append(createIconSvg("edit"));
+      edit.addEventListener("click", () => openAnniversaryDialog(item));
+      card.append(edit);
+    }
+    return card;
+  }
+
+  function renderAnniversaryDrawer() {
+    if (!elements.anniversaryDrawerList) {
+      return;
+    }
+    const query = state.anniversaryQuery.trim().toLowerCase();
+    const items = getAllAnniversaryOccurrences().filter((item) => {
+      if (!query) return true;
+      return `${item.title} ${item.originalDateLabel} ${item.currentDateLabel}`.toLowerCase().includes(query);
+    });
+    elements.anniversaryDrawerList.replaceChildren();
+    if (!items.length) {
+      elements.anniversaryDrawerList.append(createElement("p", "anniversary-empty-text", query ? "没有匹配的纪念日。" : "还没有纪念日。"));
+      return;
+    }
+    items.forEach((item) => {
+      const row = createElement(item.builtin ? "div" : "button", `anniversary-drawer-item${item.builtin ? " is-readonly" : ""}`);
+      if (!item.builtin) {
+        row.type = "button";
+      }
+      row.append(createElement("span", "anniversary-drawer-copy"));
+      const copy = row.querySelector(".anniversary-drawer-copy");
+      copy.append(
+        createElement("strong", "", item.title),
+        createElement("span", "", item.builtin ? `${item.originalDateLabel} · 内置节日` : item.originalDateLabel)
+      );
+      row.append(createElement("em", "", `${item.daysUntil} 天`));
+      if (!item.builtin) {
+        row.addEventListener("click", () => openAnniversaryDialog(item));
+      }
+      elements.anniversaryDrawerList.append(row);
+    });
+  }
+
+  function setAnniversaryCalendar(calendar) {
+    state.anniversaryCalendar = calendar === "solar" ? "solar" : "lunar";
+    elements.anniversaryCalendarButtons.forEach((button) => {
+      const active = button.dataset.anniversaryCalendar === state.anniversaryCalendar;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-selected", String(active));
+    });
+    elements.anniversaryLunarFields.hidden = state.anniversaryCalendar !== "lunar";
+    elements.anniversarySolarFields.hidden = state.anniversaryCalendar !== "solar";
+    elements.anniversaryLunarMonth.required = state.anniversaryCalendar === "lunar";
+    elements.anniversaryLunarDay.required = state.anniversaryCalendar === "lunar";
+    elements.anniversarySolarMonth.required = state.anniversaryCalendar === "solar";
+    elements.anniversarySolarDay.required = state.anniversaryCalendar === "solar";
+  }
+
+  function openAnniversaryDrawer() {
+    closeAnniversaryDialog();
+    renderAnniversaryDrawer();
+    elements.anniversaryDrawerBackdrop.hidden = false;
+    elements.anniversaryDrawer.setAttribute("aria-hidden", "false");
+    window.requestAnimationFrame(() => elements.anniversarySearchInput.focus());
+  }
+
+  function closeAnniversaryDrawer() {
+    elements.anniversaryDrawerBackdrop.hidden = true;
+    elements.anniversaryDrawer.setAttribute("aria-hidden", "true");
+  }
+
+  function openAnniversaryDialog(item = null) {
+    if (item?.builtin) {
+      showToast("内置节日无需维护");
+      return;
+    }
+    closeAnniversaryDrawer();
+    const isEditing = Boolean(item);
+    elements.anniversaryDialogTitle.textContent = isEditing ? "编辑纪念日" : "新增纪念日";
+    elements.anniversaryId.value = item?.id || "";
+    elements.anniversaryTitle.value = item?.title || "";
+    elements.anniversaryAdvanceDays.value = item?.advanceDays ?? defaultAnniversaryAdvanceDays;
+    elements.anniversaryDeleteButton.hidden = !isEditing;
+    setAnniversaryCalendar(item?.calendar || "lunar");
+    elements.anniversaryLunarMonth.value = item?.lunarMonth || "";
+    elements.anniversaryLunarDay.value = item?.lunarDay || "";
+    elements.anniversarySolarMonth.value = item?.solarMonth || "";
+    elements.anniversarySolarDay.value = item?.solarDay || "";
+    if (!elements.anniversaryDialog.open) {
+      elements.anniversaryDialog.showModal();
+    }
+    window.requestAnimationFrame(() => elements.anniversaryTitle.focus());
+  }
+
+  function closeAnniversaryDialog() {
+    if (elements.anniversaryDialog.open) {
+      elements.anniversaryDialog.close();
+    }
+    elements.anniversaryForm.reset();
+    elements.anniversaryId.value = "";
+    setAnniversaryCalendar("lunar");
+  }
+
+  function closeAnniversarySurfaces() {
+    closeAnniversaryDrawer();
+    closeAnniversaryDialog();
+  }
+
+  async function handleAnniversarySubmit(event) {
+    event.preventDefault();
+    const id = elements.anniversaryId.value || crypto.randomUUID();
+    const item = {
+      id,
+      title: elements.anniversaryTitle.value.trim(),
+      calendar: state.anniversaryCalendar,
+      advanceDays: Math.max(0, Math.min(365, Number(elements.anniversaryAdvanceDays.value) || 0)),
+      repeat: "yearly",
+      updatedAt: Date.now()
+    };
+    if (state.anniversaryCalendar === "lunar") {
+      item.lunarMonth = Number(elements.anniversaryLunarMonth.value);
+      item.lunarDay = Number(elements.anniversaryLunarDay.value);
+    } else {
+      item.solarMonth = Number(elements.anniversarySolarMonth.value);
+      item.solarDay = Number(elements.anniversarySolarDay.value);
+    }
+    if (!isValidAnniversary(item)) {
+      showToast("请补全纪念日信息");
+      return;
+    }
+    const index = state.anniversaries.items.findIndex((eventItem) => eventItem.id === id);
+    if (index >= 0) {
+      state.anniversaries.items.splice(index, 1, item);
+    } else {
+      state.anniversaries.items.unshift({ ...item, createdAt: Date.now() });
+    }
+    await saveAnniversaries();
+    closeAnniversaryDialog();
+    renderAnniversaryReminderView();
+    renderAnniversaryDrawer();
+    showToast("纪念日已保存");
+  }
+
+  async function deleteActiveAnniversary() {
+    const id = elements.anniversaryId.value;
+    if (!id) {
+      return;
+    }
+    state.anniversaries.items = state.anniversaries.items.filter((item) => item.id !== id);
+    await saveAnniversaries();
+    closeAnniversaryDialog();
+    renderAnniversaryReminderView();
+    renderAnniversaryDrawer();
+    showToast("纪念日已删除");
+  }
+
   function renderQuickSites() {
     elements.quickSiteRail.replaceChildren();
     const sites = state.links.slice(0, 15);
@@ -1401,7 +3491,6 @@
     });
 
     renderQuickSiteDots();
-    cacheVisibleFavicons(sites);
   }
 
   function createQuickSiteItem(link) {
@@ -1671,8 +3760,8 @@
     }
 
     const copy = createElement("div", "music-copy");
-    copy.append(createElement("span", "music-kicker", t("qiaomuMusic")));
-    copy.append(createElement("strong", "music-title", track.title || t("qiaomuMusic")));
+    copy.append(createElement("span", "music-kicker", t("musicBrand")));
+    copy.append(createElement("strong", "music-title", track.title || t("musicBrand")));
     copy.append(createElement("span", "music-artist", [track.artist, track.album || track.source].filter(Boolean).join(" · ")));
 
     const controls = createElement("div", "music-controls");
@@ -2208,7 +4297,6 @@
     });
 
     elements.customGroups.append(grid);
-    cacheVisibleFavicons(links);
   }
 
   function createAddCard() {
@@ -2242,7 +4330,6 @@
       item.append(createFavicon(bookmark), copy);
       elements.bookmarkList.append(item);
     });
-    cacheVisibleFavicons(visibleBookmarks);
   }
 
   function createFavicon(link) {
@@ -2266,7 +4353,22 @@
       image.alt = "";
       return image;
     }
-    return createElement("span", "favicon-fallback", getInitial(link.title, link.url));
+    return createRemoteFavicon(link);
+  }
+
+  function createRemoteFavicon(link) {
+    const faviconUrl = getRemoteFaviconUrl(link.url);
+    const fallback = () => createElement("span", "favicon-fallback", getInitial(link.title, link.url));
+    if (!faviconUrl) {
+      return fallback();
+    }
+    const image = createElement("img", "favicon");
+    image.src = faviconUrl;
+    image.alt = "";
+    image.loading = "lazy";
+    image.referrerPolicy = "no-referrer";
+    image.addEventListener("error", () => image.replaceWith(fallback()), { once: true });
+    return image;
   }
 
   function createIconSvg(name) {
@@ -2285,8 +4387,15 @@
       link: ["M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1", "M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"],
       copy: ["M8 8h11v11H8z", "M5 15H4a1 1 0 0 1-1-1V5a2 2 0 0 1 2-2h9a1 1 0 0 1 1 1v1"],
       check: ["M5 12l4 4L19 6"],
+      edit: ["M12 20h9", "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"],
       paperPlane: ["M19 5l-5 14-3.2-6.1L5 12l14-7z", "M10.8 12.9L19 5"],
       archive: ["M4 7h16", "M6 7v12h12V7", "M8 4h8l2 3H6l2-3z", "M10 12h4"]
+      ,
+      tabs: ["M3 8.25V18a2.25 2.25 0 0 0 2.25 2.25h13.5A2.25 2.25 0 0 0 21 18V8.25", "M3 8.25V6a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 6v2.25H3z"],
+      close: ["M6 18 18 6", "M6 6l12 12"],
+      bookmark: ["M6 4h12v17l-6-3.4L6 21V4z"],
+      shuffle: ["M16 3h5v5", "M4 20 21 3", "M21 16v5h-5", "M15 15l6 6", "M4 4l5 5"],
+      arrowLeft: ["M19 12H5", "M12 19l-7-7 7-7"]
     };
     (paths[name] || paths.search).forEach((value) => {
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
@@ -2302,47 +4411,6 @@
     return match?.asset || "";
   }
 
-  async function cacheVisibleFavicons(links) {
-    if (!hasChromeApi("runtime")) {
-      return;
-    }
-    const targets = links
-      .filter((link) => !link.icon)
-      .map((link) => link.url)
-      .filter((url) => !state.faviconCache[getFaviconCacheKey(url)])
-      .slice(0, 10);
-
-    if (!targets.length || typeof fetch === "undefined") {
-      return;
-    }
-
-    let changed = false;
-    for (const url of targets) {
-      changed = (await ensureFaviconCached(url)) || changed;
-    }
-    if (changed) {
-      renderCustomLinks();
-      renderBookmarks();
-    }
-  }
-
-  async function ensureFaviconCached(url, force = false) {
-    if (!url) {
-      return false;
-    }
-    const key = getFaviconCacheKey(url);
-    if (!force && state.faviconCache[key]) {
-      return false;
-    }
-    const dataUrl = await fetchFavicon(url);
-    if (!dataUrl) {
-      return false;
-    }
-    state.faviconCache[key] = dataUrl;
-    await saveFaviconCache();
-    return true;
-  }
-
   function getFaviconCacheKey(url) {
     try {
       return new URL(url).origin;
@@ -2351,32 +4419,13 @@
     }
   }
 
-  async function fetchFavicon(url) {
-    const normalizedUrl = normalizeUrl(url);
-    return fetchGoogleFavicon(normalizedUrl);
-  }
-
-  async function fetchGoogleFavicon(url) {
+  function getRemoteFaviconUrl(url) {
     try {
-      const faviconUrl = `https://www.google.com/s2/favicons?sz=64&domain_url=${encodeURIComponent(url)}`;
-      const response = await fetch(faviconUrl);
-      if (!response.ok) {
-        return "";
-      }
-      const blob = await response.blob();
-      return await blobToDataUrl(blob);
+      const normalizedUrl = normalizeUrl(url);
+      return `https://www.google.com/s2/favicons?sz=64&domain_url=${encodeURIComponent(normalizedUrl)}`;
     } catch {
       return "";
     }
-  }
-
-  function blobToDataUrl(blob) {
-    return new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => resolve("");
-      reader.readAsDataURL(blob);
-    });
   }
 
   function renderHistory() {
@@ -2430,7 +4479,6 @@
       group.append(title, list);
       elements.historyGroups.append(group);
     }
-    cacheVisibleFavicons(historyItems.slice(0, 40));
   }
 
   function renderSearchPanel() {
@@ -2712,6 +4760,7 @@
   function render() {
     state.firstResultUrl = "";
     applySettings();
+    renderMainTabs();
     updateFirstResult();
     renderQuote();
     renderSiteSearchPill();
@@ -2726,6 +4775,8 @@
     renderPomodoro();
     renderNotes();
     renderWeather();
+    renderAnniversaryReminderView();
+    renderWereadSettings();
     renderDrawerTabs();
     renderCommandResults();
   }
@@ -3165,6 +5216,7 @@
 
   function applySettings() {
     applyLanguage();
+    document.documentElement.dataset.mainView = state.mainView || "work";
     document.documentElement.dataset.theme = state.settings.theme || "light";
     document.documentElement.dataset.wallpaper = state.settings.wallpaper || "none";
     elements.todoHome.classList.toggle("is-hidden", !state.settings.showTodos);
@@ -3261,7 +5313,6 @@
       button.addEventListener("click", () => addPopularSite(site));
       elements.popularSiteList.append(button);
     });
-    cacheVisibleFavicons(popularSites);
   }
 
   async function addPopularSite(site) {
@@ -3302,11 +5353,6 @@
     await saveLinks();
     closeDialog();
     render();
-    ensureFaviconCached(link.url, !existing || existing.url !== link.url).then((changed) => {
-      if (changed) {
-        render();
-      }
-    }).catch(() => {});
   }
 
   async function handleDelete() {
@@ -3318,6 +5364,77 @@
   }
 
   function bindEvents() {
+    elements.mainTabButtons.forEach((button) => {
+      button.addEventListener("click", () => setMainView(button.dataset.mainTab));
+    });
+    document.addEventListener("click", handleTabManagerAction);
+    if (elements.archiveToggle) {
+      elements.archiveToggle.addEventListener("click", () => {
+        elements.archiveBody.hidden = !elements.archiveBody.hidden;
+        elements.archiveToggle.classList.toggle("open", !elements.archiveBody.hidden);
+      });
+    }
+    if (elements.archiveSearch) {
+      elements.archiveSearch.addEventListener("input", filterArchiveItems);
+    }
+    elements.readingRandomButton.addEventListener("click", showRandomReadingReview);
+    elements.readingPreviousButton.addEventListener("click", showPreviousReadingReview);
+    elements.readingWereadSettingsButton.addEventListener("click", openWereadSyncSettings);
+    elements.readingWereadSettingsCloseButton.addEventListener("click", closeWereadSyncSettings);
+    elements.readingWereadSyncDrawerBackdrop.addEventListener("click", (event) => {
+      if (event.target === elements.readingWereadSyncDrawerBackdrop) {
+        closeWereadSyncSettings();
+      }
+    });
+    elements.readingCopyButton.addEventListener("click", copyActiveReadingReview);
+    elements.readingExportButton.addEventListener("click", exportActiveReadingShareImage);
+    elements.readingShareDownloadButton.addEventListener("click", downloadReadingSharePreview);
+    elements.readingShareCloseButton.addEventListener("click", closeReadingSharePreview);
+    elements.readingShareCancelButton.addEventListener("click", closeReadingSharePreview);
+    elements.wereadScanConnectButton.addEventListener("click", handleWereadScanConnect);
+    elements.wereadManualKeyToggle.addEventListener("click", toggleWereadManualKeyPanel);
+    elements.wereadSaveSyncButton.addEventListener("click", handleWereadSaveAndSync);
+    elements.wereadSyncNowButton.addEventListener("click", handleWereadSyncNow);
+    elements.wereadClearKeyButton.addEventListener("click", handleWereadClearKey);
+    elements.wereadClearNotesButton.addEventListener("click", handleWereadClearNotes);
+    elements.readingShareDialog.addEventListener("click", (event) => {
+      if (event.target === elements.readingShareDialog) {
+        closeReadingSharePreview();
+      }
+    });
+    elements.readingShareDialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      closeReadingSharePreview();
+    });
+    elements.anniversaryAllButton.addEventListener("click", openAnniversaryDrawer);
+    elements.anniversaryAddButton.addEventListener("click", () => openAnniversaryDialog());
+    elements.anniversaryDrawerAddButton.addEventListener("click", () => openAnniversaryDialog());
+    elements.anniversaryDrawerCloseButton.addEventListener("click", closeAnniversaryDrawer);
+    elements.anniversaryDrawerBackdrop.addEventListener("click", (event) => {
+      if (event.target === elements.anniversaryDrawerBackdrop) {
+        closeAnniversaryDrawer();
+      }
+    });
+    elements.anniversarySearchInput.addEventListener("input", (event) => {
+      state.anniversaryQuery = event.target.value.trim();
+      renderAnniversaryDrawer();
+    });
+    elements.anniversaryCalendarButtons.forEach((button) => {
+      button.addEventListener("click", () => setAnniversaryCalendar(button.dataset.anniversaryCalendar));
+    });
+    elements.anniversaryForm.addEventListener("submit", handleAnniversarySubmit);
+    elements.anniversaryDialogCloseButton.addEventListener("click", closeAnniversaryDialog);
+    elements.anniversaryCancelButton.addEventListener("click", closeAnniversaryDialog);
+    elements.anniversaryDeleteButton.addEventListener("click", deleteActiveAnniversary);
+    elements.anniversaryDialog.addEventListener("click", (event) => {
+      if (event.target === elements.anniversaryDialog) {
+        closeAnniversaryDialog();
+      }
+    });
+    elements.anniversaryDialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      closeAnniversaryDialog();
+    });
     elements.closeDialogButton.addEventListener("click", closeDialog);
     elements.cancelDialogButton.addEventListener("click", closeDialog);
     elements.deleteLinkButton.addEventListener("click", handleDelete);
@@ -3548,6 +5665,15 @@
       exitQuickSitesEditMode();
       return;
     }
+    if (
+      event.key === "Escape" &&
+      (!elements.anniversaryDrawerBackdrop.hidden || elements.anniversaryDialog.open || !elements.readingWereadSyncDrawerBackdrop.hidden)
+    ) {
+      event.preventDefault();
+      closeWereadSyncSettings();
+      closeAnniversarySurfaces();
+      return;
+    }
     const isCommandKey = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k";
     if (isCommandKey) {
       event.preventDefault();
@@ -3629,9 +5755,11 @@
     updateClock();
     setInterval(updateClock, 1000 * 20);
     bindEvents();
+    await loadMainView();
     await loadSettings();
     await loadTodos();
     await loadNotes();
+    await loadAnniversaries();
     await loadWeather();
     await loadPomodoro();
     await loadQuote();
@@ -3639,9 +5767,19 @@
     await loadBookmarks();
     await loadFaviconCache();
     await loadHistoryTitleCache();
+    await loadWereadSyncState();
     applySettings();
     loadMusicTracks();
     loadHistory();
+    if (state.mainView === "tabs") {
+      renderTabManager();
+    }
+    if (state.mainView === "reading") {
+      loadWereadReviewData().then(renderReadingReview);
+    }
+    if (state.mainView === "anniversary") {
+      renderAnniversaryReminderView();
+    }
   }
 
   function updateClock() {
@@ -4007,10 +6145,12 @@
     window.requestAnimationFrame(() => elements.commandInput.focus());
   }
 
-  function closeCommandPalette() {
+  function closeCommandPalette(restoreFocus = true) {
     state.commandOpen = false;
     elements.commandPalette.hidden = true;
-    elements.searchInput.focus();
+    if (restoreFocus && state.mainView === "work") {
+      elements.searchInput.focus();
+    }
   }
 
   function runCommand(action) {
@@ -4125,6 +6265,9 @@
     if (!button) {
       return;
     }
+    if (button.closest(".weread-sync-card")) {
+      return;
+    }
     event.preventDefault();
     const setting = button.closest("[data-setting]")?.dataset.setting;
     if (setting) {
@@ -4171,6 +6314,7 @@
   function openWeatherDrawer() {
     closeRecentDrawer(false);
     elements.weatherDrawer.classList.add("is-open");
+    document.documentElement.classList.add("is-weather-drawer-open");
     elements.weatherDrawer.setAttribute("aria-hidden", "false");
     elements.drawerScrim.hidden = false;
     refreshWeatherIfNeeded();
@@ -4179,6 +6323,7 @@
 
   function closeWeatherDrawer(hideScrim = true) {
     elements.weatherDrawer.classList.remove("is-open");
+    document.documentElement.classList.remove("is-weather-drawer-open");
     elements.weatherDrawer.setAttribute("aria-hidden", "true");
     if (hideScrim) {
       elements.drawerScrim.hidden = true;
@@ -4188,6 +6333,7 @@
   function closeDrawers() {
     closeRecentDrawer(false);
     closeWeatherDrawer(false);
+    closeAnniversarySurfaces();
     elements.drawerScrim.hidden = true;
   }
 

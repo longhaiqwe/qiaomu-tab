@@ -1,15 +1,15 @@
-# 乔木Tab / Qiaomu Tab
+# OhMyTab
 
 > 把 Chrome 新标签页换成一个安静、漂亮、本地优先的个人工作台。
 
-[![GitHub stars](https://img.shields.io/github/stars/joeseesun/qiaomu-tab?style=social)](https://github.com/joeseesun/qiaomu-tab/stargazers)
-[![GitHub forks](https://img.shields.io/github/forks/joeseesun/qiaomu-tab?style=social)](https://github.com/joeseesun/qiaomu-tab/network/members)
-[![GitHub issues](https://img.shields.io/github/issues/joeseesun/qiaomu-tab)](https://github.com/joeseesun/qiaomu-tab/issues)
-[![Last commit](https://img.shields.io/github/last-commit/joeseesun/qiaomu-tab)](https://github.com/joeseesun/qiaomu-tab/commits/main)
+[![GitHub stars](https://img.shields.io/github/stars/joeseesun/ohmytab?style=social)](https://github.com/joeseesun/ohmytab/stargazers)
+[![GitHub forks](https://img.shields.io/github/forks/joeseesun/ohmytab?style=social)](https://github.com/joeseesun/ohmytab/network/members)
+[![GitHub issues](https://img.shields.io/github/issues/joeseesun/ohmytab)](https://github.com/joeseesun/ohmytab/issues)
+[![Last commit](https://img.shields.io/github/last-commit/joeseesun/ohmytab)](https://github.com/joeseesun/ohmytab/commits/main)
 
-![乔木Tab 产品截图](docs/assets/product-screenshot.png)
+![OhMyTab product screenshot](docs/assets/product-screenshot.png)
 
-Chrome 的默认新标签页太像一块广告牌，书签栏又总是越堆越乱。乔木Tab 想做的是另一种入口：打开浏览器时，先看到时间、今天要做的事、常用网站、最近访问、便签、天气和音乐，而不是再被一堆噪音拖走注意力。
+Chrome 的默认新标签页太像一块广告牌，书签栏又总是越堆越乱。OhMyTab 想做的是另一种入口：打开浏览器时，先看到时间、今天要做的事、常用网站、最近访问、便签、天气和音乐，而不是再被一堆噪音拖走注意力。
 
 它不是一个需要注册登录的云端效率系统。核心数据优先留在本机，界面克制，中文体验友好，适合把浏览器首页整理成一个每天都会用的轻量工作台。
 
@@ -57,8 +57,8 @@ Chrome 的默认新标签页太像一块广告牌，书签栏又总是越堆越�
 ### 2. 克隆仓库
 
 ```bash
-git clone https://github.com/joeseesun/qiaomu-tab.git
-cd qiaomu-tab
+git clone https://github.com/joeseesun/ohmytab.git
+cd ohmytab
 ```
 
 ### 3. 安装依赖并构建
@@ -73,8 +73,8 @@ npm run build:notes
 1. 打开 `chrome://extensions`
 2. 开启右上角 `Developer mode`
 3. 点击 `Load unpacked`
-4. 选择刚刚克隆的 `qiaomu-tab` 文件夹
-5. 打开一个新标签页，看到 `乔木Tab` 就可以开始使用
+4. 选择刚刚克隆的 `ohmytab` 文件夹
+5. 打开一个新标签页，看到 `OhMyTab` 就可以开始使用
 
 ## 快速上手
 
@@ -86,13 +86,15 @@ npm run build:notes
 
 ## 权限说明
 
-乔木Tab 需要一些 Chrome 权限才能把浏览器首页做成真正可用的工作台：
+OhMyTab 需要一些 Chrome 权限才能把浏览器首页做成真正可用的工作台：
 
 | 权限 | 用途 |
 | --- | --- |
 | `history` | 读取最近浏览历史，用于最近访问、分类和本地搜索。 |
 | `bookmarks` | 读取浏览器收藏夹，用于侧栏收藏视图和搜索。 |
+| `tabs` | 读取和整理当前打开的标签页，用于标签管理、重复新标签页清理和切换已有标签页。 |
 | `storage` | 在本地保存自定义网站、待办、便签、设置和缓存。 |
+| `alarms` | 在用户配置微信读书同步后，每天在本机后台同步一次。 |
 | `https://chatgpt.com/*` | 把关键词带到 ChatGPT 页面。 |
 | `https://www.doubao.com/*` | 把关键词带到豆包页面。 |
 | `https://www.kimi.com/*` | 把关键词带到 Kimi 页面。 |
@@ -101,17 +103,20 @@ npm run build:notes
 | `https://music.qiaomu.ai/*` | 获取音乐模块的公开曲目、歌词和音频资源。 |
 | `https://v1.hitokoto.cn/*` | 获取首页每日一句。 |
 | `https://restapi.amap.com/*` | 获取天气数据。 |
+| `https://weread.qq.com/*` | 打开微信读书官方 Skill 页面，让用户扫码登录并识别官方展示的 API Key。 |
+| `https://i.weread.qq.com/*` | 用户扫码连接或手动保存 API Key 后，直接同步自己的书架、划线和想法。 |
 
 ## 隐私边界
 
-乔木Tab 会读取本机浏览历史和收藏夹，但这些数据默认只用于本地渲染、分类和搜索，不会上传到乔木Tab 自己的服务器。
+OhMyTab 会读取本机浏览历史、收藏夹和当前打开的标签页，但这些数据默认只用于本地渲染、分类、搜索和标签管理，不会上传到 OhMyTab 自己的服务器。
 
 需要注意的是，部分功能会访问第三方服务：
 
 - 天气会请求高德天气接口。
 - 每日一句会请求一言接口。
 - 当你主动选择外部搜索或 AI 入口时，输入的关键词会发送到你选择的服务页面。
-- 音乐模块会访问乔木音乐接口获取公开曲目。
+- 音乐模块会访问 OhMyTab Music 接口获取公开曲目。
+- 微信读书同步默认会打开官方 Skill 页面让你扫码登录，OhMyTab 只识别页面展示的 `wrk-...` API Key；不会读取微信读书 cookie、二维码图片、微信账号、密码、手机号或验证码。这个 key 只保存在本机 `chrome.storage.local`，同步后的读书笔记只保存在本机 IndexedDB，不会上传到 OhMyTab 服务器。
 
 ## 本地开发
 
@@ -154,7 +159,7 @@ npm run build:notes
 
 ## English
 
-Qiaomu Tab is a calm, local-first Chrome MV3 new tab dashboard. It combines search, AI entry points, custom links, recent history, bookmarks, todos, notes, weather, Pomodoro, wallpapers, and a small music widget in one polished start page.
+OhMyTab is a calm, local-first Chrome MV3 new tab dashboard. It combines search, AI entry points, custom links, recent history, bookmarks, todos, notes, weather, Pomodoro, wallpapers, and a small music widget in one polished start page.
 
 To try it, clone this repository, run `npm install && npm run build:notes`, open `chrome://extensions`, enable Developer mode, choose `Load unpacked`, and select the repository folder.
 
